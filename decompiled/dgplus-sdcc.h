@@ -36,10 +36,11 @@
  * firmware; declared for completeness. */
 SFR(SYSCON, 0xB1);
 
-/* The Ghidra database also carries CL and CCAP0L..CCAP4L at 0xE9-0xEE.
- * They are omitted here on purpose: the plain C515 has no PCA, nothing in
- * the image references them (0 hits across 100 % CODE coverage), and they
- * look like an artefact of the CPU profile rather than real registers. */
+/* 0xE9-0xEE are left undeclared, as sab80515.h leaves them: the plain C515
+ * has no programmable counter array.  The Ghidra database briefly carried
+ * CL and CCAP0L..CCAP4L there, inherited from a generic 8051 profile; they
+ * are now rsv_e9..rsv_ee, matching the PCA's high halves at 0xF9-0xFE which
+ * were already reserved.  Nothing in the image references any of them. */
 
 #define DG_BE16(hi, lo)     (((unsigned int)(hi) << 8) | (unsigned char)(lo))
 #define DG_BE16_HI(v)       ((unsigned char)((v) >> 8))

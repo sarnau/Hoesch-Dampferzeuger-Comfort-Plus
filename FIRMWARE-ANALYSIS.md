@@ -34,6 +34,18 @@ Corrected in the database (script `~/ghidra_scripts/FixC515.java`, 113 symbols):
 Bit-level maps for P4, P5, ADCON, IEN0, IEN1, IRCON, T2CON and PSW were rewritten too.
 Registers that do not exist on the C515 are now named `rsv_xx` so they cannot mislead again.
 
+**A later pass caught six the first one missed** (`DgFixCCAP.java`). `0xE9`–`0xEE` were still
+carrying `CL` and `CCAP0L`–`CCAP4L`, the low halves of the Atmel/Philips programmable counter
+array. The plain C515 has no PCA, and the *high* halves at `0xF9`–`0xFE` had already been
+marked reserved — so the original pass renamed one half of a nonexistent peripheral and left
+the other. They are now `rsv_e9`–`rsv_ee`.
+
+Two independent checks agree: nothing in the image references them (zero hits across 100 %
+CODE coverage, §19), and SDCC's own `mcs51/sab80515.h` leaves `0xE9`–`0xEE` undeclared. An
+audit of the whole SFR space against that header (`DgSfrAudit.java`) now shows **no** register
+named here that it does not also name, apart from `SYSCON` at `0xB1` — a genuine C515 addition
+over the 80515, and unreferenced by this firmware. 94 labels, 51 of them reserved.
+
 A second script `~/ghidra_scripts/DgAnnotate.java` renamed 43 functions and added 26 plate
 comments. `DumpListing.java` writes the whole listing to `/tmp/dg_listing.txt`.
 

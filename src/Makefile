@@ -19,7 +19,8 @@ BUILD   := build
 CFLAGS  := -mmcs51 --model-small --stack-auto --std-c99 \
            --code-loc 0x0000 --code-size 0x8000 \
            --xram-loc 0x0000 --xram-size 0x0800 \
-           --iram-size 0x100 -I.
+           --iram-size 0x100 -I. \
+           -Wl-bBSEG=0x60
 
 SRCS    := main.c inputs.c outputs.c heater.c temperature.c schedule.c \
            clock_nvram.c panel_i2c.c eeprom_i2c.c panel.c display.c \

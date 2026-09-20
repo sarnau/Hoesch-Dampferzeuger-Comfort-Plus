@@ -33,12 +33,14 @@ NVRAM = {
     0x07F8: 0x00, 0x07F9: 0x00, 0x07FA: 0x30, 0x07FB: 0x07,   # ctrl,sec,min,hr BCD
 }
 
-def run(hexfile, watchdog, script, passes, dumps, big_endian=True):
+def run(hexfile, watchdog, script, passes, dumps, big_endian=True, every=None):
     cmds = ['reset']
     cmds += ['set mem xram 0x%04x 0x%02x' % kv for kv in sorted(NVRAM.items())]
     cmds.append('break 0x%04x' % watchdog)
     for p in range(1, passes + 1):
         cmds.append('run')
+        if every:
+            cmds.append(every)
         for act in script.get(p, []):
             cmds.append(act(big_endian))
     # the 'set mem' echoes look exactly like dump output, so mark the sections
@@ -84,6 +86,8 @@ def press(keys, hold=None):
         return '\n'.join(cmds)
     return [build]
 
+HOLD_P3_4_LOW = 'set mem sfr 0xb0 0xef'      # P3.4 low, the Service jumper
+
 SCENARIOS = {
   'boot with valid NVRAM': ({}, 60),
 
@@ -112,45 +116,102 @@ SCENARIOS = {
       10: press(KEY['EDGE'] | KEY['ABLUFT']),
       12: press(KEY['NONE']),
   }, 40),
+
+  # Automatik held for 2 s enters programming. Release with NONE rather than
+  # EDGE, so Key_Automatik_ShortPress does not see a short press and toggle
+  # automatic mode instead.
+  'programme editor: set programme 1': ({
+      10: press(KEY['AUTOMATIK'], hold=80),
+      12: press(KEY['NONE'], hold=0),
+      14: press(KEY['EDGE'] | KEY['UP']),        # ON time +1 h
+      16: press(KEY['NONE']),
+      18: press(KEY['EDGE'] | KEY['UP']),        # +1 h
+      20: press(KEY['NONE']),
+      22: press(KEY['EDGE'] | KEY['RAUTE']),     # accept -> OFF time
+      24: press(KEY['NONE']),
+      26: press(KEY['EDGE'] | KEY['UP']),        # OFF time +1 h
+      28: press(KEY['NONE']),
+      30: press(KEY['EDGE'] | KEY['RAUTE']),     # accept -> fragrance
+      32: press(KEY['NONE']),
+      34: press(KEY['EDGE'] | KEY['DUFT']),      # toggle fragrance
+      36: press(KEY['NONE']),
+      38: press(KEY['EDGE'] | KEY['RAUTE']),     # accept -> next programme
+      40: press(KEY['NONE']),
+  }, 60),
 }
+
+# scenarios that need a different synchronisation point, because what they
+# drive is overwritten by the time the watchdog runs
+SERVICE = {
+  'service menu: walk the items': ({
+      20: press(KEY['EDGE'] | KEY['RAUTE']),     # '#' advances the menu
+      22: press(KEY['NONE']),
+      26: press(KEY['EDGE'] | KEY['RAUTE']),
+      28: press(KEY['NONE']),
+      32: press(KEY['EDGE'] | KEY['UP']),        # raise the parameter
+      34: press(KEY['NONE']),
+  }, 50),
+}
+
+PROG_WATCH = [('Nvram_Prog1.on',  'XDATA', 0x07A0, 2),
+              ('Nvram_Prog1.off', 'XDATA', 0x07A2, 2),
+              ('Nvram_Prog1.frag','XDATA', 0x07A4, 1),
+              ('Prog_EditIndex',  'XDATA', 0x0010, 1),
+              ('Prog_EditStep',   'XDATA', 0x0011, 1),
+              ('Prog_TimeFloor',  'XDATA', 0x0018, 2),
+              ('UiState',         'IRAM',  0x58, 1),
+              ('ScreenNum',       'IRAM',  0x5D, 1)]
+
+SVC_WATCH = [('ServiceMenuIndex', 'IRAM',  0x2B, 1),
+             ('In_ServiceMode',   'IRAM',  0x22, 1),
+             ('Opt_PumpDoseTime', 'XDATA', 0x0008, 1),
+             ('ScreenNum',        'IRAM',  0x5D, 1),
+             ('DispValue',        'IRAM',  0x35, 2),
+             ('P4',               'P4',    0xE8, 1)]
 
 WATCH = [('Nvram_Setpoint', 'XDATA', 0x07F0, 2), ('Setpoint', 'IRAM', 0x4D, 2),
          ('Setpoint_EditBuf', 'XDATA', 0x0012, 2), ('UiState', 'IRAM', 0x58, 1),
          ('ScreenNum', 'IRAM', 0x5D, 1), ('SteamDemand+flags', 'IRAM', 0x20, 1),
          ('Want_Light/Abluft', 'IRAM', 0x21, 1), ('P4', 'P4', 0xE8, 1)]
 
+def compare(name, script, passes, watch, sync, recon, every=None):
+    dumps = ['di 0x00 0x7f', 'dx 0x0000 0x07ff', 'ds 0xe8 0xe8']
+    o = run('orig.hex',  ORIG[sync],  script, passes, dumps, True,  every)
+    r = run('recon.hex', recon[sync], script, passes, dumps, False, every)
+    idx = {'IRAM': 0, 'XDATA': 1, 'P4': 2}
+    print('\n%s  (%d passes, synced on %s)' % (name, passes, sync))
+    bad = 0
+    for label, space, addr, n in watch:
+        ob = [o[idx[space]].get(addr + i) for i in range(n)]
+        rb = [r[idx[space]].get(addr + i) for i in range(n)]
+        if n == 2 and None not in ob + rb:
+            ov = (ob[0] << 8) | ob[1]
+            rv = ((rb[0] << 8) | rb[1]) if (space == 'XDATA' and addr >= 0x0790) \
+                 else ((rb[1] << 8) | rb[0])
+            same, shown = ov == rv, '%6d %6d' % (ov, rv)
+        else:
+            same = ob == rb
+            shown = '%-6s %-6s' % (
+                ' '.join('%02X' % x if x is not None else '--' for x in ob),
+                ' '.join('%02X' % x if x is not None else '--' for x in rb))
+        bad += not same
+        print('   %-18s %-16s %s' % (label, shown, 'ok' if same else '<-- DIFFERS'))
+    return bad
+
 def main():
     recon = symbols('../src/build/dgplus.map')
-    dumps = ['di 0x00 0x7f', 'dx 0x0000 0x07ff', 'ds 0xe8 0xe8']
     bad = 0
     for name, (script, passes) in SCENARIOS.items():
-        o = run('orig.hex',  ORIG['Watchdog_ServiceAndCheck'], script, passes,
-                dumps, big_endian=True)
-        r = run('recon.hex', recon['Watchdog_ServiceAndCheck'], script, passes,
-                dumps, big_endian=False)
-        idx = {'IRAM': 0, 'XDATA': 1, 'P4': 2}
-        print('\n%s  (%d passes)' % (name, passes))
-        for label, space, addr, n in WATCH:
-            ob = [o[idx[space]].get(addr + i) for i in range(n)]
-            rb = [r[idx[space]].get(addr + i) for i in range(n)]
-            # A 16-bit working variable is stored big-endian by the original
-            # and little-endian by the reconstruction, deliberately - only the
-            # persistent NVRAM fields are forced big-endian in both. So compare
-            # the VALUE, not the bytes.
-            if n == 2 and None not in ob + rb:
-                ov, rv = (ob[0] << 8) | ob[1], (rb[1] << 8) | rb[0]
-                if space == 'XDATA' and addr >= 0x0790:      # persistent: be16
-                    rv = (rb[0] << 8) | rb[1]
-                same, shown = ov == rv, '%5d  %5d' % (ov, rv)
-            else:
-                same = ob == rb
-                shown = '%-6s %-6s' % (
-                    ' '.join('%02X' % x if x is not None else '--' for x in ob),
-                    ' '.join('%02X' % x if x is not None else '--' for x in rb))
-            if not same:
-                bad += 1
-            print('   %-18s %-16s %s' % (label, shown, 'ok' if same else '<-- DIFFERS'))
-    print('\n%s' % ('all watched values agree' if not bad else '%d disagreements' % bad))
+        w = PROG_WATCH if name.startswith('programme') else WATCH
+        # Panel_ReadKeys_PCF8574 clears the edge bit at the top of every pass,
+        # so an edge has to be injected after it has run - which means syncing
+        # on ControlLoop, not on the watchdog at the end of the pass.
+        bad += compare(name, script, passes, w, 'ControlLoop', recon)
+    for name, (script, passes) in SERVICE.items():
+        bad += compare(name, script, passes, SVC_WATCH, 'Inputs_SampleAll',
+                       recon, every=HOLD_P3_4_LOW)
+    print('\n%s' % ('all watched values agree' if not bad
+                     else '%d disagreements' % bad))
     return 1 if bad else 0
 
 if __name__ == '__main__':

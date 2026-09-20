@@ -114,6 +114,12 @@ void Key_Automatik_ShortPress(void)
 
 void Key_Automatik_EnterProgramming(void)
 {
+    /* Ptr_Prog is NOT one of the compiler-materialised pointers. It is a real
+     * cursor: set here, incremented by Prog_EditFragrance as each programme is
+     * accepted, and read by everything in the editor. Leaving it out made the
+     * editor write through an uninitialised pointer - it linked and ran, and
+     * simply edited nothing. */
+    Ptr_Prog        = &Nvram_Prog1;
     Prog_EditIndex  = 1;
     Prog_EditStep   = 1;
     Prog_TimeFloor  = 0;

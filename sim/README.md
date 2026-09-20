@@ -194,30 +194,69 @@ Five scenarios, all agreeing: boot with valid NVRAM, enter the setpoint editor
 by a two-second hold and raise and save the setpoint, let the editor time out,
 toggle the light, toggle the fan.
 
+### 7. Exercising the programme editor and the service menu
+
+Driving those two needed more than key injection.
+
+**Edge-triggered keys have to be injected at the right point in the pass.**
+`Panel_ReadKeys_PCF8574` clears bit 15 of `Keys` at the top of every pass, so
+an edge written at the watchdog - the end of the pass - is gone before
+`Ui_Dispatch` runs. Those scenarios sync on `ControlLoop` instead, which is
+after the input sampling and before the UI. Until that was fixed the editors
+were entered but every keystroke was silently dropped, in both images equally,
+which looked like agreement and was not.
+
+**Service mode cannot be driven from the watchdog either.** It is selected by
+`P3.4` low, and `Watchdog_ServiceAndCheck` does `P3 |= 0x1C` on every pass. The
+service scenario syncs on `Inputs_SampleAll` and drives the port immediately
+before the debouncer reads it.
+
+Three more defects came out of it:
+
+* **`Disp_RenderNibbles` must consume `DispValue`.** Like the decimal
+  renderers, the original subtracts each digit as it extracts it, leaving only
+  the low nibble. The reconstruction read the value non-destructively. Caught
+  as the service menu's version display: `DispValue` was 0 in the original and
+  still 0x0300 in the reconstruction.
+
+* **`Ptr_Prog` is a real cursor, not a compiler artefact.** The `Ptr_*`
+  variables are mostly the compiler materialising XDATA pointers, reloaded at
+  the top of each function - but `Ptr_Prog` is set once on entry to the
+  programme editor and incremented as each programme is accepted, so it has to
+  persist. The reconstruction used it eighteen times and never assigned it. It
+  linked, ran, and edited nothing: the original took programme 1 from
+  360/500/on to 480/560/off, and the reconstruction left it untouched.
+
+* **A fourth IRAM collision.** `MOV 0x00,C` - SDCC puts boolean temporaries in
+  the bit segment, and the bit segment starts at bit address 0, which is
+  `Req_P4_2_Option_On`. That left the P4.2 flag pair in the illegal both-set
+  state from the first pass onward. The firmware uses every bit-addressable
+  byte from `0x20` to `0x2F`, and SDCC needs a whole byte, so `BSEG` is placed
+  at bit `0x60` - byte `0x2C`, which holds `Ptr_RtcCtl`, one of the pointers
+  the reconstruction genuinely does not use.
+
+Seven scenarios now agree on every watched value: boot, raise and save the
+setpoint, let the editor time out, toggle the light, toggle the fan, walk the
+programme editor through all three steps of programme 1, and walk the service
+menu.
+
 ### Where it stands
 
     IRAM   42 differ - none unexplained
-             26  Ptr_* pairs, absent from the reconstruction by design
-              7  register bank 0
-              3  the stack itself
-              2  working variables, byte order exempt
-              2  scratch
-              1  I2C scratch bits
-              1  timebase counter (cycle-count dependent)
-
     XDATA  10 differ - none unexplained
-              8  working variables, byte order exempt
-              2  loopback counter (cycle-dependent)
-
     P4      matches exactly, in every scenario
 
-Every difference is transient state, a deliberate exemption, or a consequence
-of the two builds not executing the same number of cycles.
+    scenarios  7, all watched values agree
 
-That is as far as this method reaches. The hardware model is still crude — no
-I²C slaves, no NTC, so the machine runs in a sensor-fault state throughout —
-and the scenarios are short. The programme editor, the service menu and the
-automatic scheduler running a real programme have still not been exercised.
+Every remaining difference is transient state, a deliberate exemption, or the
+two builds not executing the same number of cycles.
+
+Four separate IRAM collisions have now been found this way - the stack, the
+parameter slots, the bit variables and the boolean temporaries - and every one
+of them linked without a warning. The common cause is worth stating once more:
+**`__at` declarations reserve nothing from SDCC's allocator.** It will place
+its own storage on top of the firmware's, quietly, and only running the code
+shows it.
 
 There is a deeper point underneath. The original fits its locals into the same
 `0x08`–`0x7C` space as its globals because BL51 *overlays* them along the call

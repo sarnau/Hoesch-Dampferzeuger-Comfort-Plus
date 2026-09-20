@@ -31,7 +31,8 @@ IMAGES = {
 # the original's addresses come from the Ghidra database
 ORIG = dict(main=0x0223, Eep_LoadServiceParams=0x20DA, NVRAM_ValidateAll=0x0027,
             ControlLoop=0x1DD2, Panel_And_Outputs_Update=0x1FE8,
-            Watchdog_ServiceAndCheck=0x019A, Loop_WaitTickAndDivide=0x014F)
+            Watchdog_ServiceAndCheck=0x019A, Loop_WaitTickAndDivide=0x014F,
+            Inputs_SampleAll=0x18DB)
 
 def s51(hexfile, cmds, timeout=TIMEOUT):
     try:

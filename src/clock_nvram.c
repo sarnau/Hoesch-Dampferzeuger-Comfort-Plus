@@ -14,7 +14,14 @@
  * programmed times survive a power cut.
  *
  * The Ptr_Rtc* pointer variables that appear all over the disassembly here are
- * the compiler materialising XDATA pointers, not something the author wrote.
+ * the compiler materialising XDATA pointers, reloaded at the top of every
+ * function that uses them, so they are dropped here.
+ *
+ * That is NOT true of all of them. Ptr_Prog is a real cursor: the programme
+ * editor sets it on entry and increments it as each programme is accepted,
+ * so its value has to survive between calls. Dropping it made the editor
+ * write through an uninitialised pointer and silently edit nothing - which
+ * only showed up when the editor was actually driven in the simulator.
  */
 
 #include "dgplus.h"

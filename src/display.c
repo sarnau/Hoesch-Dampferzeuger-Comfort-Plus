@@ -56,10 +56,22 @@ void Disp_RenderTemperature(void)
  * leaving the low byte visible - that is how F:03, F:05 and F:06 are shown. */
 void Disp_RenderNibbles(void)
 {
+    unsigned char d;
+
     Disp_Digit[0] = SevenSegFont[(DispValue >> 12) & 0x0F];
     Disp_Digit[1] = SevenSegFont[(DispValue >>  8) & 0x0F];
-    Disp_Digit[2] = SevenSegFont[(DispValue >>  4) & 0x0F];
-    Disp_Digit[3] = SevenSegFont[ DispValue        & 0x0F];
+
+    d = (DispValue >> 4) & 0x0F;
+    Disp_Digit[2] = SevenSegFont[d];
+
+    /* Like the decimal renderers, this one CONSUMES DispValue: it subtracts
+     * each digit as it goes, so on return only the low nibble is left. The
+     * caller must not expect its value to survive. Simulation caught this -
+     * the service menu's version display left DispValue at 0x0300 here and 0
+     * in the original. */
+    DispValue = DispValue & 0x000F;
+
+    Disp_Digit[3] = SevenSegFont[DispValue];
 }
 
 void Disp_Render4Digit(void)

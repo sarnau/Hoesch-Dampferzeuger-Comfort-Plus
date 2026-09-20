@@ -1272,6 +1272,26 @@ typedef enum {
 #define RELAY_ON(on, off)       ((on) && !(off))
 #define PAIR_OK(on, off)        ((on) != (off))
 
+/* Index into the production relay test, XDATA 0x0027.
+ *
+ * Only reachable with a P3.1 -> P3.0 loopback fitted on a test connector, so
+ * it cannot happen in service. Each step waits for a pattern of the three
+ * isolated inputs, then energises one relay; reaching Restart sends the index
+ * back to Steam, so the jig cycles rather than stopping. */
+enum FactoryTestStepValue {
+    FactoryTest_AllOff   = 0,   /* everything released          */
+    FactoryTest_Steam    = 1,   /* P4.6 steam enable            */
+    FactoryTest_Abluft   = 2,   /* P4.5 extract fan             */
+    FactoryTest_P4_4     = 3,   /* P4.4                         */
+    FactoryTest_Light    = 4,   /* P4.3 cabin light             */
+    FactoryTest_Option   = 5,   /* P4.2 option relay            */
+    FactoryTest_Pump     = 6,   /* P4.0 fragrance pump          */
+    FactoryTest_Heater   = 7,   /* P4.7 heating contactor       */
+    FactoryTest_AllOn    = 8,   /* all eight together           */
+    FactoryTest_FinalOff = 9,   /* released again               */
+    FactoryTest_Restart  = 10   /* not a step: wraps back to 1  */
+};
+
 /* --------------------------------------------------------------------
  * Key codes
  *

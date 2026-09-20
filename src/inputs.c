@@ -128,7 +128,7 @@ void TestMode_LoopbackDetect(void)
         Loopback_HighCount = 0;
         Loopback_LowCount  = 0;
         RunMode            = 0;
-        FactoryTest_Step   = 0;
+        FactoryTest_Step   = FactoryTest_AllOff;
     }
 
     if (Loopback_LowCount == 4 && Loopback_HighCount == 4) {
@@ -144,22 +144,22 @@ void TestMode_LoopbackDetect(void)
  * the index back to 1. */
 void FactoryTest_RelaySequence(void)
 {
-    if (FactoryTest_Step >= 10) {
-        if (FactoryTest_Step == 10)
-            FactoryTest_Step = 1;
+    if (FactoryTest_Step >= FactoryTest_Restart) {
+        if (FactoryTest_Step == FactoryTest_Restart)
+            FactoryTest_Step = FactoryTest_Steam;
         return;
     }
 
     switch (FactoryTest_Step) {
 
-    case 0:                                     /* all relays off */
+    case FactoryTest_AllOff:      /* all relays off */
         Outputs_AllOff();
         Outputs_UpdateP4();
         if (P1_2 == 1 && P1_1 == 1 && P1_0 == 1)
             FactoryTest_Step++;
         break;
 
-    case 1:                                     /* P4.6 steam enable */
+    case FactoryTest_Steam:       /* P4.6 steam enable */
         if (P1_2 == 1 && P1_1 == 1 && P1_0 == 0) {
             Outputs_AllOff();
             Outputs_UpdateP4();
@@ -168,7 +168,7 @@ void FactoryTest_RelaySequence(void)
         }
         break;
 
-    case 2:                                     /* P4.5 Abluft */
+    case FactoryTest_Abluft:      /* P4.5 Abluft */
         if (P1_2 == 1 && P1_1 == 0 && P1_0 == 1) {
             Outputs_AllOff();
             Outputs_UpdateP4();
@@ -177,7 +177,7 @@ void FactoryTest_RelaySequence(void)
         }
         break;
 
-    case 3:                                     /* P4.4 */
+    case FactoryTest_P4_4:        /* P4.4 */
         if (P1_2 == 0 && P1_1 == 1 && P1_0 == 1) {
             Outputs_AllOff();
             Outputs_UpdateP4();
@@ -186,7 +186,7 @@ void FactoryTest_RelaySequence(void)
         }
         break;
 
-    case 4:                                     /* P4.3 light */
+    case FactoryTest_Light:       /* P4.3 light */
         if (P1_2 == 1 && P1_1 == 1 && P1_0 == 0) {
             Outputs_AllOff();
             Outputs_UpdateP4();
@@ -195,7 +195,7 @@ void FactoryTest_RelaySequence(void)
         }
         break;
 
-    case 5:                                     /* P4.2 option relay */
+    case FactoryTest_Option:      /* P4.2 option relay */
         if (P1_2 == 1 && P1_1 == 0 && P1_0 == 1) {
             Outputs_AllOff();
             Outputs_UpdateP4();
@@ -204,7 +204,7 @@ void FactoryTest_RelaySequence(void)
         }
         break;
 
-    case 6:                                     /* P4.0 fragrance pump */
+    case FactoryTest_Pump:        /* P4.0 fragrance pump */
         if (P1_2 == 0 && P1_1 == 1 && P1_0 == 1) {
             Outputs_AllOff();
             Outputs_UpdateP4();
@@ -213,7 +213,7 @@ void FactoryTest_RelaySequence(void)
         }
         break;
 
-    case 7:                                     /* P4.7 heater */
+    case FactoryTest_Heater:      /* P4.7 heater */
         if (P1_2 == 1 && P1_1 == 1 && P1_0 == 0) {
             Outputs_AllOff();
             Outputs_UpdateP4();
@@ -222,7 +222,7 @@ void FactoryTest_RelaySequence(void)
         }
         break;
 
-    case 8:                                     /* everything on together */
+    case FactoryTest_AllOn:       /* everything on together */
         if (P1_2 == 0 && P1_1 == 1 && P1_0 == 0) {
             Outputs_AllOff();
             Outputs_UpdateP4();
@@ -237,7 +237,7 @@ void FactoryTest_RelaySequence(void)
         }
         break;
 
-    case 9:                                     /* off again, then wrap */
+    case FactoryTest_FinalOff:    /* off again, then wrap */
         if (P1_2 == 1 && P1_1 == 0 && P1_0 == 0) {
             Outputs_AllOff();
             Outputs_UpdateP4();

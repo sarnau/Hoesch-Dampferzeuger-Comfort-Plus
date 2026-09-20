@@ -240,10 +240,10 @@ void RTC_CheckValid_SetF06(void)
 void Timer0_ISR(void)
 
 {
-  Tick_SubCount = Tick_SubCount + 1;
-  if (99 < Tick_SubCount) {
+  Tick_SubCount = Tick_SubCount + '\x01';
+  if (99 < (byte)Tick_SubCount) {
     Tick_25ms = 1;
-    Tick_SubCount = 0;
+    Tick_SubCount = '\0';
   }
   return;
 }
@@ -274,13 +274,13 @@ void Timer0_ISR(void)
 void Loop_WaitTickAndDivide(void)
 
 {
-  Div_FastRepeat = Div_FastRepeat + 1;
-  if (3 < Div_FastRepeat) {
-    Div_1Hz = Div_1Hz + 1;
-    if (Div_1Hz == 5) {
+  Div_FastRepeat = Div_FastRepeat + '\x01';
+  if (3 < (byte)Div_FastRepeat) {
+    Div_1Hz = Div_1Hz + '\x01';
+    if (Div_1Hz == '\x05') {
       T1 = 1;
     }
-    if (9 < Div_1Hz) {
+    if (9 < (byte)Div_1Hz) {
       T1 = 0;
     }
   }
@@ -948,12 +948,12 @@ void Fragrance_AmountEdit(void)
 {
   Want_FragrancePump = 0;
   Keil_SwitchDispatch16((byte)Keys,Keys._0_1_);
-  if (Div_5s == 5) {
+  if (Div_5s == '\x05') {
     Tick_5s_Alternate = 1;
   }
-  if (10 < Div_5s) {
+  if (10 < (byte)Div_5s) {
     Tick_5s_Alternate = 0;
-    Div_5s = 0;
+    Div_5s = '\0';
   }
   do {
   } while ((char)((Tick_25ms & 1 ^ 1) << 7) < '\0');
@@ -2123,7 +2123,7 @@ void Ui_Dispatch(void)
   ToggleHelper_Result = 0;
   ToggleHelper_CountA = 0;
   ToggleHelper_CountB = 0;
-  ServiceMenuIndex = 0;
+  ServiceMenuIndex = '\0';
   if (UiState == UiState_ErrorDisplay) {
     Error_DisplayAndAck();
     return;
@@ -3135,8 +3135,8 @@ void TestMode_LoopbackDetect(void)
     Loopback_LowCount._1_1_ = 0;
     RunMode._0_1_ = 0;
     RunMode._1_1_ = 0;
-    FactoryTest_Step._0_1_ = 0;
-    FactoryTest_Step._1_1_ = 0;
+    FactoryTest_Step._0_1_ = FactoryTest_AllOff;
+    FactoryTest_Step._1_1_ = FactoryTest_AllOff >> 8;
   }
   pinLevel = Loopback_LowCount._0_1_;
   if (pinLevel == 0) {
@@ -3178,24 +3178,24 @@ void TestMode_LoopbackDetect(void)
 void FactoryTest_RelaySequence(void)
 
 {
-  char cVar1;
-  byte bVar2;
+  undefined1 uVar1;
+  undefined1 uVar2;
   
-  cVar1 = FactoryTest_Step._0_1_;
-  bVar2 = FactoryTest_Step._1_1_;
-  if ((cVar1 == '\0') && ((bVar2 < 10) << 7 < '\0')) {
+  uVar2 = FactoryTest_Step._0_1_;
+  uVar1 = FactoryTest_Step._1_1_;
+  if ((uVar2 == FactoryTest_AllOff) && (((byte)uVar1 < FactoryTest_Restart) << 7 < '\0')) {
                     /* WARNING: Could not recover jumptable at 0x1981. Too many branches */
                     /* WARNING: Treating indirect jump as call */
-    (*(code *)((ushort)(bVar2 * '\x03') + 0x1982))();
+    (*(code *)((ushort)(byte)(uVar1 * '\x03') + 0x1982))();
     return;
   }
-  bVar2 = FactoryTest_Step._0_1_;
-  if (bVar2 == 0) {
-    bVar2 = FactoryTest_Step._1_1_;
-    bVar2 = bVar2 ^ 10;
+  uVar2 = FactoryTest_Step._0_1_;
+  if (uVar2 == FactoryTest_AllOff) {
+    uVar2 = FactoryTest_Step._1_1_;
+    uVar2 = uVar2 ^ FactoryTest_Restart;
   }
-  if (bVar2 == 0) {
-    FactoryTest_Step._0_1_ = 0;
+  if (uVar2 == FactoryTest_AllOff) {
+    FactoryTest_Step._0_1_ = FactoryTest_AllOff;
     FactoryTest_Step._1_1_ = 1;
   }
   return;
@@ -3521,7 +3521,7 @@ void Heater_Regulate(void)
 void Out_DirectFromFlags(void)
 
 {
-  if ((In_ServiceModeSelected != '\0') && (0x5a < ServiceMenuIndex)) {
+  if ((In_ServiceModeSelected != '\0') && (0x5a < (byte)ServiceMenuIndex)) {
     Req_P4_7_Heater_Off = Want_Heater_ServiceMode == '\0';
     Req_P4_7_Heater_On = !(bool)Req_P4_7_Heater_Off;
     Req_P4_6_Steam_Off = SteamDemand == '\0';
@@ -4187,10 +4187,10 @@ void Key_ToggleHelper(byte arg7,byte arg5,byte arg3)
     ToggleHelper_Result = '\0';
   }
   ScreenNum = ScreenNum_Value;
-  bVar1 = (byte)((ushort)ServiceMenuIndex * 100);
+  bVar1 = (byte)((ushort)(byte)ServiceMenuIndex * 100);
   DispValue._1_1_ = bVar1 + BANK0_R4;
   DispValue._0_1_ =
-       (char)((ushort)ServiceMenuIndex * 100 >> 8) - ((CARRY1(bVar1,BANK0_R4) << 7) >> 7);
+       (char)((ushort)(byte)ServiceMenuIndex * 100 >> 8) - ((CARRY1(bVar1,BANK0_R4) << 7) >> 7);
   return;
 }
 
@@ -4231,9 +4231,10 @@ void Service_EditByteParam(byte memtype,ushort addr,byte minValue)
   }
   ScreenNum = ScreenNum_Value;
   bVar2 = Keil_LoadViaGenericPtr(Scratch16._0_1_,CONCAT11(Scratch76,(undefined1)Scratch16));
-  bVar1 = (byte)((ushort)ServiceMenuIndex * 100);
+  bVar1 = (byte)((ushort)(byte)ServiceMenuIndex * 100);
   DispValue._1_1_ = bVar1 + bVar2;
-  DispValue._0_1_ = (char)((ushort)ServiceMenuIndex * 100 >> 8) - ((CARRY1(bVar1,bVar2) << 7) >> 7);
+  DispValue._0_1_ =
+       (char)((ushort)(byte)ServiceMenuIndex * 100 >> 8) - ((CARRY1(bVar1,bVar2) << 7) >> 7);
   return;
 }
 
@@ -4307,8 +4308,8 @@ void Service_MenuStateMachine(void)
     LedMatrixIdx_Row1or2 = 9;
     LedMatrixIdx_Row3 = 9;
   }
-  if (0x60 < ServiceMenuIndex) {
-    ServiceMenuIndex = 0;
+  if (0x60 < (byte)ServiceMenuIndex) {
+    ServiceMenuIndex = '\0';
   }
   Keil_SwitchDispatch(ServiceMenuIndex);
   return;

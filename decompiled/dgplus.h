@@ -13,6 +13,20 @@
  * width of an enum is implementation-defined and these variables are
  * exactly one byte at a fixed address.
  */
+enum FactoryTestStepValue {   /* 2 byte */
+    FactoryTest_AllOff         = 0x00,
+    FactoryTest_Steam          = 0x01,
+    FactoryTest_Abluft         = 0x02,
+    FactoryTest_P4_4           = 0x03,
+    FactoryTest_Light          = 0x04,
+    FactoryTest_Option         = 0x05,
+    FactoryTest_Pump           = 0x06,
+    FactoryTest_Heater         = 0x07,
+    FactoryTest_AllOn          = 0x08,
+    FactoryTest_FinalOff       = 0x09,
+    FactoryTest_Restart        = 0x0A
+};
+
 enum ScreenNumValue {   /* 1 byte */
     ScreenNum_Dashes           = 0x00,
     ScreenNum_Clock            = 0x01,
@@ -430,7 +444,7 @@ xdata  unsigned char        LedByte_Slave21            _at_ 0x0021;
 xdata  unsigned char        LedByte_Slave23            _at_ 0x0022;
 xdata  int                  Loopback_LowCount          _at_ 0x0023;
 xdata  int                  RunMode                    _at_ 0x0025;
-xdata  int                  FactoryTest_Step           _at_ 0x0027;
+xdata  unsigned int /*FactoryTestStepValue*/ FactoryTest_Step           _at_ 0x0027;
 xdata  int                  Dead_TestCounter           _at_ 0x0029;
 xdata  int                  Loopback_HighCount         _at_ 0x002B;
 xdata  int                  Adc_Accum                  _at_ 0x002D;

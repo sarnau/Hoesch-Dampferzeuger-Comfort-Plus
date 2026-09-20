@@ -352,6 +352,48 @@ different coding session than a considered decision. But it is observable, and
 substituting a single macro for both changes the compiled output, which is how
 it came to light.
 
+### The same idea in NVRAM, applied differently
+
+`Nvram_AutoModeFlag` (`0x0790`) and `Nvram_AutoModeFlagInv` (`0x0791`) are a
+complementary pair too, and `NVRAM_ValidateAll` checks them exactly as the relay
+pairs are checked:
+
+```c
+ok = (flag == 1 && inv == 0) || (flag == 0 && inv == 1);
+```
+
+Same Annex H measure, same encoding. But the **mechanism differs in two ways that
+matter**, and it is worth not assuming it behaves like the relay pairs:
+
+| | relay pairs | auto-mode pair |
+|---|---|---|
+| storage | bit-addressable IRAM, volatile | battery-backed NVRAM |
+| written | every pass | only when the mode changes |
+| verified | **every pass**, before each watchdog refresh | **once**, at power-on |
+| read | always through `RELAY_ON`, which rejects both faults | directly, as `flag == 1` |
+
+Counting the uses makes the second row concrete: the pair is written together at
+three sites, read together at exactly **one** — the start-up check — and read as
+a lone `Nvram_AutoModeFlag` at six more. So the redundancy is **not** in the
+read path. A corruption after start-up is believed until the next reset.
+
+That is a defensible design rather than an oversight, because the threat models
+are different. The relay flags sit in volatile RAM and are rewritten constantly;
+what threatens them is a transient upset between two passes, so they are checked
+between every pair of passes. The NVRAM flag has to survive power cycles and, per
+the manual, months of storage on a lithium cell; what threatens *it* is bit rot, a
+failing battery, or a write torn by a power loss — all of which are present at
+power-on and are exactly what a power-on check catches. Re-checking it every 25 ms
+would cost two MOVX reads per pass and detect almost nothing extra.
+
+The consequence is still worth stating plainly: **the auto-mode flag is protected
+at power-on, not continuously.** If you are adding an external interface that can
+write it, validate the pair yourself rather than assuming the firmware will notice.
+
+`Nvram_ValidFlag` (`0x0007`) is *not* part of this scheme, despite sitting nearby
+and looking similar — it holds `1` or `0xFF`, not a complement, and §30 shows it
+is really a saved resume-state.
+
 This is textbook Class B design for an appliance that boils water. **Do not defeat it** — and
 in particular, do not "simplify" an output to a single flag, and do not write `P4` from
 anywhere but `Outputs_UpdateP4`. Either change removes the detection and the fail-safe

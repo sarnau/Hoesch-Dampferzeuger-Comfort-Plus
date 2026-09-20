@@ -106,6 +106,13 @@ void NVRAM_ValidateAll(void)
     unsigned int prevOff;
     SteamProgramme xdata *prog;
 
+    /* The auto-mode flag is stored as a complementary pair, the same Annex H
+     * measure as the relay flags - but verified ONCE, here at power-on, and
+     * NOT re-derived on the read path: every other use in the firmware reads
+     * a lone Nvram_AutoModeFlag == 1. That is reasonable for battery-backed
+     * memory, where the threats are bit rot, a failing cell and a torn write,
+     * all of which are present at power-on. It does mean a corruption after
+     * start-up is believed until the next reset. */
     ok = ((Nvram_AutoModeFlag == 1 && Nvram_AutoModeFlagInv == 0) ||
           (Nvram_AutoModeFlag == 0 && Nvram_AutoModeFlagInv == 1));
 

@@ -2,7 +2,7 @@
  *
  * 2 KB at XDATA 0x0000..0x07FF, reached with MOVX. The last eight bytes are
  * the clock:
- *      0x07F8  control   bit 7 WRITE, bit 6 READ
+ *      0x07F8  control   bit 7 WRITE, unsigned char 6 READ
  *      0x07F9  seconds   bit 7 = ST, the oscillator stop
  *      0x07FA  minutes   0x07FB hours   0x07FC day
  *      0x07FD  date      0x07FE month   0x07FF year
@@ -30,7 +30,7 @@
  *
  * Shared tail of the two validity checks: latch the result and, on failure,
  * drop into the factory-defaults screen with F:06 showing. */
-static void Nvram_SetValid(bit ok)
+static void Nvram_SetValid(unsigned char ok)
 {
     if (ok) {
         UiState         = UiState_Normal;
@@ -69,7 +69,7 @@ unsigned int RTC_GetMinutesSinceMidnight(void)
 }
 
 /* stopOscillator sets the ST bit, which parks the crystal. */
-void RTC_SetTimeOfDay(unsigned int minutes, bit stopOscillator)
+void RTC_SetTimeOfDay(unsigned int minutes, unsigned char stopOscillator)
 {
     unsigned char hoursTens, hoursUnits, minutesTens;
 
@@ -101,7 +101,7 @@ void RTC_SetTimeOfDay(unsigned int minutes, bit stopOscillator)
  * separately - any failure means F:06 and a reload of the defaults. */
 void NVRAM_ValidateAll(void)
 {
-    bit ok;
+    unsigned char ok;
     unsigned char i;
     unsigned int prevOff;
     SteamProgramme xdata *prog;

@@ -2,7 +2,7 @@
  *
  * Every renderer takes its input from DispValue and writes Disp_Digit[0..3],
  * which panel_i2c.c later ships to the display driver. Segment patterns come
- * from SevenSegFont at CODE:1745, 16 entries, bit 0 = segment a .. bit 6 = g.
+ * from SevenSegFont at CODE:1745, 16 entries, unsigned char 0 = segment a .. bit 6 = g.
  * Bit 7 of a digit byte lights that digit's decimal point; on digits 0 and 1
  * the two decimal points are wired as the colon.
  *

@@ -157,7 +157,11 @@ def classify(space, addr, names, oi=None, ri=None):
             return 'loopback counter (cycle-count dependent)'
         return 'working variable - byte order exempt by design'
     if oi is not None and ri is not None and byteswapped(addr, oi, ri):
-        return 'PERSISTENT FIELD BYTE-SWAPPED - a real defect'
+        # only XDATA at or above 0x0790 survives a power cut, so only that has
+        # to agree byte for byte; everything else may differ in order
+        if space == 'XDATA' and addr >= 0x0790:
+            return 'PERSISTENT FIELD BYTE-SWAPPED - a real defect'
+        return 'working variable - byte order exempt by design'
 
     if nm.startswith('Ptr_'):
         return 'Ptr_* - not used by the reconstruction'

@@ -119,7 +119,7 @@ void Loop_WaitTickAndDivide(void)
  * they can be read. */
 void Watchdog_ServiceAndCheck(void)
 {
-    bit bad;
+    unsigned char bad;
 
     P1 |= 0x0F;             /* P1.0-P1.3 */
     P3 |= 0x1C;             /* P3.2-P3.4 */

@@ -34,7 +34,7 @@ extern code const unsigned char LedBitTable[];      /* CODE:1755, 1-of-N decoder
  * saturates rather than wrapping. */
 void Panel_ReadKeys_PCF8574(void)
 {
-    bit failed;                 /* RECONSTRUCTION: a bit local; the compiler
+    unsigned char failed;                 /* RECONSTRUCTION: a bit local; the compiler
                                  * placed it in the shared scratch bit 0x30 */
 
     Keys &= 0x7FFF;

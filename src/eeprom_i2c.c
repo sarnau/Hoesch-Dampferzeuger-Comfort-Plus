@@ -15,7 +15,7 @@
 #define EEP_SCL     0x40        /* P5.6 */
 #define EEP_SDA     0x20        /* P5.5 */
 
-void Eep_SetSCL(bit level)
+void Eep_SetSCL(unsigned char level)
 {
     if (level)
         P5 |= EEP_SCL;
@@ -23,7 +23,7 @@ void Eep_SetSCL(bit level)
         P5 &= ~EEP_SCL;
 }
 
-void Eep_SetSDA(bit level)
+void Eep_SetSDA(unsigned char level)
 {
     if (level)
         P5 |= EEP_SDA;
@@ -33,12 +33,12 @@ void Eep_SetSDA(bit level)
 
 /* RECONSTRUCTION: returns bit, which C51 passes back in CY. The decompiler
  * renders this as an empty function because it cannot model a carry return. */
-bit Eep_ReadSDA(void)
+unsigned char Eep_ReadSDA(void)
 {
     return (P5 & EEP_SDA) != 0;
 }
 
-void Eep_WriteBit(bit value)
+void Eep_WriteBit(unsigned char value)
 {
     Eep_SetSCL(0);
     Eep_SetSDA(value);
@@ -47,7 +47,7 @@ void Eep_WriteBit(bit value)
 
 /* sendNack selects what is driven back after the byte: 0 acknowledges and asks
  * for another, 1 refuses and ends a sequential read. */
-unsigned char Eep_ReadByte(bit sendNack)
+unsigned char Eep_ReadByte(unsigned char sendNack)
 {
     unsigned char i, value = 0;
 
@@ -72,10 +72,10 @@ unsigned char Eep_ReadByte(bit sendNack)
  * ROM tests it - every EEPROM access here is fire-and-forget. The decompiler's
  * rendering of this tail is unreliable (it folds the loop's exit condition into
  * the acknowledge), so the sequence below is read from the disassembly. */
-bit Eep_WriteByte_GetAck(unsigned char value)
+unsigned char Eep_WriteByte_GetAck(unsigned char value)
 {
     unsigned char i;
-    bit ack;
+    unsigned char ack;
 
     for (i = 0; i < 8; i++) {
         Eep_WriteBit((value & 0x80) != 0);

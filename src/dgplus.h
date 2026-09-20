@@ -12,6 +12,16 @@
 #define DGPLUS_H
 
 /* ----- dialect ----------------------------------------------------- */
+/* NOTE: no 'bit' locals or parameters anywhere in this reconstruction.
+ * The firmware owns every bit-addressable byte, IRAM 0x20-0x2F, so SDCC has
+ * nowhere to put bit variables of its own - it puts them at 0x20 regardless,
+ * on top of Want_Abluft and its neighbours. Simulation caught that as the
+ * extract fan coming on by itself once the ADC cycle completed. Everything
+ * that would naturally be a bit is an unsigned char holding 0 or 1.
+ *
+ * The original does pass these in bit space; that part of its calling
+ * convention is not reproducible here.
+ */
 #ifdef __SDCC
 #  define bit        __bit
 #  define data       __data
@@ -1344,22 +1354,22 @@ enum FactoryTestStepValue {
  */
 
 /* panel_i2c.c */
-void I2C_SetSCL(bit level);
-void I2C_SetSDA(bit level);
+void I2C_SetSCL(unsigned char level);
+void I2C_SetSDA(unsigned char level);
 void I2C_BitDelay(void);
 void I2C_ReadByte(void);
-void I2C_WriteBit(bit value);
+void I2C_WriteBit(unsigned char value);
 void I2C_WriteByte_GetAck(unsigned char value);
 void I2C_Start_SendAddr(unsigned char slaveAddr, unsigned char readFlag);
 void I2C_Stop(void);
 
 /* eeprom_i2c.c */
-void Eep_SetSCL(bit level);
-void Eep_SetSDA(bit level);
-bit  Eep_ReadSDA(void);
-void Eep_WriteBit(bit value);
-unsigned char Eep_ReadByte(bit sendNack);
-bit  Eep_WriteByte_GetAck(unsigned char value);
+void Eep_SetSCL(unsigned char level);
+void Eep_SetSDA(unsigned char level);
+unsigned char Eep_ReadSDA(void);
+void Eep_WriteBit(unsigned char value);
+unsigned char Eep_ReadByte(unsigned char sendNack);
+unsigned char Eep_WriteByte_GetAck(unsigned char value);
 void Eep_Start_SendAddr(unsigned char slaveAddr, unsigned char readFlag);
 void Eep_Stop(void);
 void Eep_WriteByteAt(unsigned char wordAddr, unsigned char value);
@@ -1407,7 +1417,7 @@ void Heater_Regulate(void);
 
 /* clock_nvram.c */
 unsigned int RTC_GetMinutesSinceMidnight(void);
-void RTC_SetTimeOfDay(unsigned int minutes, bit stopOscillator);
+void RTC_SetTimeOfDay(unsigned int minutes, unsigned char stopOscillator);
 void NVRAM_ValidateAll(void);
 void NVRAM_LoadFactoryDefaults(void);
 

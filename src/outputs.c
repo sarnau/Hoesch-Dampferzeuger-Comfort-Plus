@@ -129,7 +129,7 @@ void Out_P4_5_Abluft(void)
  * than overriding it: wall switch and panel key behave as a two-way pair. */
 void Out_P4_3_Light(void)
 {
-    bit want;
+    unsigned char want;
 
     want = Want_Light_Panel;
     if (In_ExtLightSwitchToggle)

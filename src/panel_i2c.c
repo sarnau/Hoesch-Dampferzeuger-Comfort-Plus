@@ -18,16 +18,16 @@
  * the "Panel_I2C_BitValue = x; I2C_SetSCL();" pattern in the disassembly is.
  * BL51 overlays that segment, which is why SCL and SDA share bit 0x33. */
 
-void I2C_SetSCL(bit level)
+void I2C_SetSCL(unsigned char level)
 {
-    P1_6 = ~level;
-    P1_4 = ~level;
+    P1_6 = !level;   /* the drivers invert */
+    P1_4 = !level;
 }
 
-void I2C_SetSDA(bit level)
+void I2C_SetSDA(unsigned char level)
 {
-    P1_7 = ~level;
-    P1_5 = ~level;
+    P1_7 = !level;   /* the drivers invert */
+    P1_5 = !level;
 }
 
 void I2C_BitDelay(void)
@@ -64,7 +64,7 @@ void I2C_ReadByte(void)
     I2C_SetSDA(1);
 }
 
-void I2C_WriteBit(bit value)
+void I2C_WriteBit(unsigned char value)
 {
     I2C_SetSCL(0);
     I2C_SetSDA(value);

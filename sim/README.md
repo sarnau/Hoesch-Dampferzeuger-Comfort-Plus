@@ -153,31 +153,71 @@ Verified directly:
     Nvram_Prog1.off_time   0x07A2   original 00 00   reconstruction 00 00   MATCH
     Nvram_AutoModeFlag     0x0790   original 00 01   reconstruction 00 01   MATCH
 
+### 6. SDCC put its `bit` variables on the firmware's flags (fixed)
+
+With a valid NVRAM seeded and the keys driven, a new divergence appeared:
+`Want_Abluft` came on by itself in the reconstruction, on pass 41 exactly — the
+pass on which the ADC completes its 41-sample cycle.
+
+The map says why: `BSEG_BYTES 0x0020`. **SDCC allocates its own `bit`
+variables at IRAM `0x20`**, which is where the firmware keeps its flags —
+`Want_Abluft` is bit 2 of that byte. The reconstruction declared thirteen
+`bit` locals and parameters of its own, and SDCC had to put them somewhere.
+
+There is nowhere. The firmware owns every bit-addressable byte, `0x20`–`0x2F`:
+`0x20`–`0x26` are its flags and `0x27`–`0x2F` are byte variables. So the
+thirteen are now plain `unsigned char` holding 0 or 1, `BSEG` is empty, and the
+collision is gone. The original really does pass these in bit space — that part
+of its calling convention simply is not reproducible when the same firmware's
+variables already occupy all of it.
+
+This is the third collision of the same family, after the stack and the
+parameter slots. The pattern is worth stating plainly: **SDCC will quietly
+allocate into internal RAM that the firmware already owns, because `__at`
+declarations do not reserve anything from its allocator.** Each one linked
+without a warning.
+
+### Driving the keys
+
+`scenario.py` runs scripted scenarios against both images. There are no I2C
+slaves, so the key scan always fails its acknowledge — which means `Keys` is
+never overwritten and a value written into it persists, and `KeyHoldCount` is
+never incremented so it has to be injected for a long press.
+
+One trap there, which cost a false alarm: `Keys` and `KeyHoldCount` are plain
+16-bit working variables, so each build reads them in **its own** byte order.
+Injecting the same bytes into both feeds them different values — `0x0001`
+written high byte first is the Temperatur key to one and the Automatik key to
+the other. The harness writes in the target's order.
+
+Five scenarios, all agreeing: boot with valid NVRAM, enter the setpoint editor
+by a two-second hold and raise and save the setpoint, let the editor time out,
+toggle the light, toggle the fan.
+
 ### Where it stands
 
-    IRAM   40 differ - none unexplained
+    IRAM   42 differ - none unexplained
              26  Ptr_* pairs, absent from the reconstruction by design
               7  register bank 0
               3  the stack itself
+              2  working variables, byte order exempt
               2  scratch
               1  I2C scratch bits
               1  timebase counter (cycle-count dependent)
 
-    XDATA   8 differ - none unexplained
-              6  working variables, byte order exempt by design
-              2  loopback counter (counts passes; cycle-dependent)
+    XDATA  10 differ - none unexplained
+              8  working variables, byte order exempt
+              2  loopback counter (cycle-dependent)
 
-    P4      matches exactly
+    P4      matches exactly, in every scenario
 
-Every difference between the two images is now either transient state, a
-deliberate simplification, or a consequence of the two builds not executing the
-same number of cycles. Nothing is unaccounted for.
+Every difference is transient state, a deliberate exemption, or a consequence
+of the two builds not executing the same number of cycles.
 
-That is as close as this method can get. It is **not** proof the reconstruction
-is correct: the hardware model is crude, only one scenario is exercised — blank
-NVRAM, no keys, no sensors — and 100 passes is two and a half seconds of
-machine time. Driving the key inputs and seeding a valid NVRAM would exercise
-the editors and the scheduler, which this has not touched at all.
+That is as far as this method reaches. The hardware model is still crude — no
+I²C slaves, no NTC, so the machine runs in a sensor-fault state throughout —
+and the scenarios are short. The programme editor, the service menu and the
+automatic scheduler running a real programme have still not been exercised.
 
 There is a deeper point underneath. The original fits its locals into the same
 `0x08`–`0x7C` space as its globals because BL51 *overlays* them along the call

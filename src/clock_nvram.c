@@ -1,0 +1,119 @@
+/* clock_nvram.c - the M48T02 TimeKeeper: battery-backed RAM plus a BCD clock.
+ *
+ * 2 KB at XDATA 0x0000..0x07FF, reached with MOVX. The last eight bytes are
+ * the clock:
+ *      0x07F8  control   bit 7 WRITE, bit 6 READ
+ *      0x07F9  seconds   bit 7 = ST, the oscillator stop
+ *      0x07FA  minutes   0x07FB hours   0x07FC day
+ *      0x07FD  date      0x07FE month   0x07FF year
+ *
+ * Setting READ freezes the user-visible registers so a reading cannot be torn
+ * by a carry; setting WRITE lets them be updated. Both must be cleared again.
+ *
+ * This is the "Eprom Time Keeper" of the wiring diagram, and the reason
+ * programmed times survive a power cut.
+ *
+ * The Ptr_Rtc* pointer variables that appear all over the disassembly here are
+ * the compiler materialising XDATA pointers, not something the author wrote.
+ */
+
+#include "dgplus.h"
+
+#define MINUTES_PER_DAY     1440
+#define ERR_NVRAM           6       /* F:06, "Programmierdaten verlorengegangen" */
+
+/* Shared tail of the two validity checks: latch the result and, on failure,
+ * drop into the factory-defaults screen with F:06 showing. */
+static void Nvram_SetValid(bit ok)
+{
+    if (ok) {
+        UiState         = UiState_Normal;
+        Nvram_ValidFlag = 1;
+    } else {
+        Nvram_AutoModeFlag    = 0;      /* leave automatic mode */
+        Nvram_AutoModeFlagInv = 1;
+        Nvram_ValidFlag       = 0xFF;
+        UiState               = UiState_LoadingDefaults;
+        ErrorCode             = ERR_NVRAM;
+    }
+}
+
+unsigned int RTC_GetMinutesSinceMidnight(void)
+{
+    unsigned char h, m;
+    unsigned int minutes;
+
+    Rtc_Control = 0x40;                 /* READ: freeze the registers */
+    h = Rtc_Hours;
+    m = Rtc_Minutes;
+    Rtc_Control = 0;
+
+    minutes = ((h & 0x30) >> 4) * 600   /* BCD tens of hours   */
+            + ( h & 0x0F)       *  60   /* BCD units of hours  */
+            + ((m & 0x70) >> 4) *  10   /* BCD tens of minutes */
+            + ( m & 0x0F);
+
+    if (minutes > MINUTES_PER_DAY) {
+        ErrorCode       = ERR_NVRAM;
+        UiState         = UiState_LoadingDefaults;
+        Nvram_ValidFlag = 0xFF;
+    }
+
+    return minutes;
+}
+
+/* stopOscillator sets the ST bit, which parks the crystal. */
+void RTC_SetTimeOfDay(unsigned int minutes, bit stopOscillator)
+{
+    unsigned char hoursTens, hoursUnits, minutesTens;
+
+    Rtc_Control = 0x80;                 /* WRITE */
+
+    hoursTens  = minutes / 600;  minutes -= hoursTens  * 600;
+    hoursUnits = minutes /  60;  minutes -= hoursUnits *  60;
+    Rtc_Hours = (hoursTens * 16 + hoursUnits) & 0x3F;
+
+    /* binary to BCD by adding 6 for every ten */
+    minutesTens = minutes / 10;
+    Rtc_Minutes = (minutes + minutesTens * 6) & 0x7F;
+
+    Rtc_Seconds = stopOscillator ? 0x80 : 0x00;
+
+    Rtc_Control = 0;
+}
+
+/* Start-up plausibility check of everything held in the TimeKeeper.
+ *
+ *  - the auto-mode flag and its inverse must be a complementary pair
+ *  - the setpoint must be 100..700, i.e. 10.0 .. 70.0 C. NOTE this is WIDER
+ *    than the editor's own clamp of 10.0 .. 55.0 C
+ *  - the four programmes must be in ascending, non-overlapping order: each
+ *    on-time at or after the previous programme's off-time
+ *  - the last off-time must still be inside the day
+ *
+ * Every test is ANDed into one flag, so the first failure is not reported
+ * separately - any failure means F:06 and a reload of the defaults. */
+void NVRAM_ValidateAll(void)
+{
+    bit ok;
+    unsigned char i;
+    unsigned int prevOff;
+    SteamProgramme xdata *prog;
+
+    ok = ((Nvram_AutoModeFlag == 1 && Nvram_AutoModeFlagInv == 0) ||
+          (Nvram_AutoModeFlag == 0 && Nvram_AutoModeFlagInv == 1));
+
+    ok &= (Nvram_Setpoint >= 100 && Nvram_Setpoint <= 700);
+
+    prevOff = 0;
+    prog = &Nvram_Prog1;
+    for (i = 1; i <= 4; i++) {
+        ok &= (prog->on_time >= prevOff);
+        ok &= (prog->off_time >= prog->on_time);
+        prevOff = prog->off_time;
+        prog++;
+    }
+    ok &= (prevOff <= MINUTES_PER_DAY);
+
+    Nvram_SetValid(ok);
+}

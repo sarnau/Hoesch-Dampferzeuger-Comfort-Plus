@@ -519,6 +519,17 @@ Two relay or optocoupler outputs on those terminals give you steam and light wit
 to anything**. This is the safe, reversible half of the job. Note the manual's warning:
 *keine Fremdspannung anlegen* — dry contacts only.
 
+**Both terminal pairs are empty in this machine** (§28): X111 19–20 *Licht* and 21–22 *Muenz*
+have no wires in them. So this is not "share the terminal with the existing wall switch" — the
+screws are free, and two dry contacts land straight onto the two inputs the firmware already
+debounces. Nothing has to be cut, spliced or removed.
+
+Do keep the *Wechsel* semantics in mind (§21): `P1.2` **XORs** into the light output rather than
+forcing it, so the external contact is a toggle, not an on/off level. After a power cycle or a
+panel key press the mapping between contact state and lamp state can be inverted. If the add-on
+also listens to the LED traffic (§13b) it can see the actual state and correct itself with one
+extra toggle; without that feedback it is open-loop and will occasionally be out of phase.
+
 That leaves the fan and the temperature.
 
 ### 13b. Fan and temperature: injection on the panel keys — recommended
@@ -539,7 +550,10 @@ Because the C515 is the only master, this arrangement never contends for the bus
 
 Note the second panel connector (`Anzeige 2` on the terminal strip, and the duplicated SCL/SDA
 pairs in the firmware): you can most likely hang the add-on there instead of splicing into the
-existing panel cable. Verify with a meter before relying on it.
+existing panel cable. **Both `Anzeige` ports are unwired in this machine** (§28), so the screws
+are free — but they are *write-only* (§25: bus B has no return optocoupler), which makes them a
+display tap only. Key injection still has to happen at the panel's own key contacts. Verify with
+a meter which of terminals 3–6 / 7–10 are +, −, SCL and SDA before relying on it.
 
 ### 13c. Full panel emulation
 
@@ -1264,17 +1278,22 @@ contacts. That is exactly the XOR in `Out_P4_3_Light` — panel flag XOR `In_Ext
 ### The panel cable is 8 × 0.25 mm²
 
 §4.6 lists the *Bedientableau* as **8 conductors**, matching wires 11–18 on the wiring diagram.
-That fits the firmware's pin usage exactly:
+The firmware needs at most seven of them:
 
 | | |
 |---|---|
 | 2 | supply (+, −) — wires 11 white / 12 brown |
 | 4 | the two I²C pairs — `P1.6`+`P1.4` SCL, `P1.7`+`P1.5` SDA |
 | 1 | SDA read-back — `P1.3` |
-| 1 | Normal / Service select — `P3.4`, wire 13 green, labelled *Service* |
 
-Eight signals, eight wires, no spare. Useful for §13b: there is no unused conductor in the
-existing cable to borrow.
+**Corrected:** an earlier version of this table put *Normal / Service* on wire 13 (green). It is
+not on the cable at all — it is jumper `S101` on the base board (§22, §24).
+
+That leaves **at least one spare conductor**, and possibly three: seven signals is the count
+only if *both* I²C buses run down this cable. If only bus A reaches the panel — which is all the
+panel needs, since it is the only device with keys — then five conductors carry traffic and
+three are spare. §28 shows the cable is the only thing plugged into the panel side of the
+board, which makes the second bus having nowhere else to go the more likely reading.
 
 ### Sensor and panel run on 10 V
 
@@ -1313,16 +1332,18 @@ most of what was left open.
 
 ### Terminal strip X111
 
-| terminals | silkscreen | goes to |
-|---|---|---|
-| 1–2 | **Pumpe** | fragrance dosing pump, 24 V~ → `P4.0` |
-| 3–6 | **Anzeige 1** | 4-wire auxiliary display port |
-| 7–10 | **Anzeige 2** | 4-wire auxiliary display port |
-| 11–18 | **Bedienteil** | the 8-wire control panel cable |
-| 19–20 | **Licht** | external light changeover switch → `P1.2` |
-| 21–22 | **Muenz** | coin timer / external steam contact → `P1.1` |
-| 23–24 | **Wasser** | water level → `P1.0` |
-| 25–26 | **Temperatur** | the NTC |
+| terminals | silkscreen | goes to | wired in this unit? |
+|---|---|---|---|
+| 1–2 | **Pumpe** | fragrance dosing pump, 24 V~ → `P4.0` | **no** |
+| 3–6 | **Anzeige 1** | 4-wire auxiliary display port | **no** |
+| 7–10 | **Anzeige 2** | 4-wire auxiliary display port | **no** |
+| 11–18 | **Bedienteil** | the 8-wire control panel cable | yes, all 8 |
+| 19–20 | **Licht** | external light changeover switch → `P1.2` | **no** |
+| 21–22 | **Muenz** | coin timer / external steam contact → `P1.1` | **no** |
+| 23–24 | **Wasser** | water level → `P1.0` | yes |
+| 25–26 | **Temperatur** | the NTC | yes |
+
+The right-hand column is from the installed board, `IMG_0950.jpeg` — see §28.
 
 Mains outputs on the opposite edge, each with its own fuse and varistor: `X101 Dampf F101`,
 `X102 Abluft F102`, `X103 Zuluft F103`, `X104 Licht F104`, `X105 Extern F105`, plus an
@@ -1349,9 +1370,10 @@ firmware runs two independent I²C buses with identical traffic and one shared i
 so **Anzeige 1 and 2 are display repeaters** mirroring whatever the main panel shows.
 
 **This is the best place to attach the external interface** (§13b). It is a purpose-built,
-unused 4-terminal port carrying the full display and LED traffic, so a listener needs no
-splicing into the panel cable and no second master on the bus. It supersedes the concern in
-§21 that the 8-wire cable had no spare conductor — the spare capacity is a separate connector.
+4-terminal port carrying the full display and LED traffic, so a listener needs no splicing into
+the panel cable and no second master on the bus. §28 confirms both `Anzeige` ports are
+physically empty in this machine — the spare capacity is not merely designed in, it is sitting
+there unused.
 
 ### The EPROM label convention
 
@@ -1631,3 +1653,73 @@ before contemplating any change to `Heater_Regulate`.
 
 The same module serves all four models — 4500/6000/9000 with base board 136052, the 18000 with
 134233 — so whatever it does, it does identically at every power rating.
+
+## 28. What is actually plugged in — X111 as installed
+
+`IMG_0950.jpeg` shows the whole terminal strip of the installed machine at an angle where every
+screw is readable. Most of it is empty.
+
+| terminals | silkscreen | wires present |
+|---|---|---|
+| 1–2 | Pumpe | — |
+| 3–6 | Anzeige 1 | — |
+| 7–10 | Anzeige 2 | — |
+| 11–18 | **Bedienteil** | **8** — weiss, braun, grün, gelb, grau, rosa, blau, rot |
+| 19–20 | Licht | — |
+| 21–22 | Muenz | — |
+| 23–24 | **Wasser** | 2 (white pair) |
+| 25–26 | **Temperatur** | 2 (blue, brown) |
+
+Twelve of the twenty-six terminals are used. Everything that reaches this board comes in on
+three cables: the panel, the level switch and the NTC.
+
+### This confirms the panel does everything
+
+The user's reading is right and the photo settles it: with `Anzeige 1` and `Anzeige 2` empty,
+the *Bedienteil* cable is the **only** thing on the panel side of the board. Those eight
+conductors therefore carry, by elimination:
+
+* the panel supply (10 V, §21) — wires 11 weiss / 12 braun, the only pair the wiring diagram
+  annotates
+* the I²C traffic that drives the SAA1064 display and the LED expanders
+* the key read-back — `P1.3`, the one isolated return channel (§25)
+
+There is nothing else left for the panel to be fed from, and nothing else for those wires to do.
+
+It also validates the colour order §24 took from the wiring diagram: the wires enter 11→18 in
+exactly the sequence weiss, braun, grün, gelb, grau, rosa, blau, rot.
+
+### What it does *not* settle
+
+Whether **both** I²C buses run down the cable or only bus A. Five isolated channels exist
+(§25); if all five go to the panel the cable is 2 + 5 + 1 spare, if only bus A goes there it is
+2 + 3 + 3 spare. With the `Anzeige` ports unwired the second bus has no consumer either way, so
+the firmware's duplicate traffic is simply going nowhere in this installation. A continuity
+check from terminals 13–18 to `P1.3`–`P1.7` decides it in a few minutes; the code cannot.
+
+### Why this matters for the external interface
+
+It turns §13 from "find somewhere to tap in" into "use the empty screws":
+
+| want | where | cost |
+|---|---|---|
+| steam on/off | X111 **21–22** (*Muenz* → `P1.1`), dry contact | free terminal, no modification |
+| light on/off | X111 **19–20** (*Licht* → `P1.2`), dry contact | free terminal, no modification |
+| read display + LEDs | X111 **3–6** or **7–10** (`Anzeige`), listen only | free terminal, no modification |
+| fan on/off, setpoint | parallel contacts on the panel keys (§13b) | requires opening the panel |
+
+Three of the four requested functions need **no cutting and no soldering to anything existing**
+— only the fan and the temperature still require getting inside the *Bedientableau*. And the
+display tap on the `Anzeige` port is what makes the two toggle inputs usable in closed loop,
+since it reports the resulting state back (§13a).
+
+One caution: `Anzeige` is a 10 V port, not 3.3 V logic, and it is the isolated side of the
+optocouplers. Level-shift it and do not assume its ground is the ESP32's.
+
+### Also worth noting
+
+* **No fragrance pump is fitted** (terminals 1–2 empty), so `P4.0` and everything the *Duft*
+  key and the per-programme fragrance flag (§9) drive is inert in this machine. The firmware
+  still runs all of it.
+* **No coin timer and no external light switch are fitted**, which is why the `Wechsel`-switch
+  XOR on `P1.2` has never been exercised here.

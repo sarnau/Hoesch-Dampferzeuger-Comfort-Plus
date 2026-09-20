@@ -423,6 +423,9 @@ same way: 359 absolute-address declarations and 98 function names, all agreeing.
 | `Temp_Scratch` at IRAM `0x30` | `Dead_Iram30` — nothing references it | exhaustive reference scan |
 | `XDATA[0x000B]` is a fifth service parameter | a parameter that was **dropped**, `Dead_SkippedServiceParam` | init-table record order versus what the loader reads |
 
+Section 14, a second list of open questions, has been merged into §5; its number is
+retired rather than reused, so every other cross-reference still points where it did.
+
 Stale symbol names from earlier passes — `MAYBE_ControlLoop`, `Out_P4_2_FromFlag0b`,
 `Out_P4_5_FromFlag02`, `FUN_1964`, `Keys_S20`/`Keys_S21`, `Temp_PrevAsLong`,
 `Dead_ServiceParam5` — have been replaced throughout with the names the database actually
@@ -430,25 +433,47 @@ holds.
 
 ---
 
-## 5. What is *not* yet confirmed
+## 5. What is still open
 
-I could not settle these from the firmware alone:
+Everything here needs a meter or a probe. Static analysis has taken the firmware as far as it
+goes; what is left is about the machine, not the code.
 
-* **What `P4.2` drives.** `P4.5` is settled — the Abluft key toggles flag `0x02`, which is
-  `P4.5`, so `P4.5` = **K102 Abluft** (§10). That leaves `P4.2`, driven from flag `0x0B`,
-  as either **K103 Zuluft** or **K105 Extern**. Flag `0x0B` has no key of its own in the
-  normal UI, which fits Zuluft — the manual lists it as automatic, not a panel function —
-  but it is not proven.
+1. **What `P4.2` physically drives.** Best reading is **K105 Extern**: §24 argues `P4.4` is
+   K103 Zuluft, since it is held on for exactly as long as the regulator runs, and §11 shows
+   `P4.2` is a service-enabled output operated by the `#` key — which is what an auxiliary
+   terminal is for. Not proven.
 
-  Resolve it on the **low-voltage side**, never at X103/X105: logic probe on the C515 `P4.2`
-  pin or the relay coil. `P4` is active low, so the pin that goes **low** is the one.
+   Resolve it on the **low-voltage side, never at X103/X105**: a logic probe on the C515
+   `P4.2` pin or on the relay coil. `P4` is active low, so the pin that goes **low** is the
+   one that is on.
 
-* The exact role of `P1.0` and `P1.1`. Best reading: `P1.1` is the external steam contact
-  (coin-op / *Münzautomat*) since it gates `Auto_EvaluateSchedule`, and `P1.0` is part of the
-  water-level or safety chain since it gates `Heater_Regulate`. `P1.2` is confirmed as the
-  external light switch, and `P3.4`, `P3.0` and `P3.1` are now settled (§11, §12).
-* `FactoryTest_RelaySequence` (`0x1964`) walks a 10-step sequence energising one relay at a time, gated by
-  patterns on `P1.0–P1.2`. It reads like a factory relay test but I have not proven it.
+2. **Which of the panel conductors 13–18 carries what**, and with it whether *both* I²C buses
+   run down the cable or only bus A. Five isolated channels exist (§25). If all five reach the
+   panel the cable is 2 supply + 5 signal + 1 spare; if only bus A does, three are spare. The
+   code cannot distinguish them. A continuity check from terminals 13–18 to `P1.3`–`P1.7`
+   settles it in a few minutes (§24, §28).
+
+3. **What the three `S21ME4` SSRs in the Leistungsmodul switch** (§27). Their rating is far
+   below the heater current and there are no heatsinks, so they are not carrying the elements;
+   a hybrid contact-protection arrangement is the best fit but is unproven. Needs a meter on
+   the board, not another photograph.
+
+4. **The 48 orphaned bytes at `CODE:0x175F`–`0x178E`** (§19). Nothing in the image references
+   them — no `MOV DPTR,#imm` points there, and scanning every 16-bit word finds nothing in
+   range. Plausibly a chase animation for the LED matrix, but that is a guess and unprovable
+   from the image alone.
+
+None of these block the interface work in §13.
+
+### Settled since this list was first written
+
+* **`P1.0` and `P1.1`.** Both were "best readings" from what they gate. The board silkscreen
+  labels terminals 23–24 *Wasser* and 21–22 *Muenz* (§22), and §28 found the shorting link
+  across *Muenz* and what it does. Confirmed.
+* **`P4.5` is K102 Abluft** — the Abluft key toggles flag `0x02`, which is `P4.5` (§10).
+* **`FactoryTest_RelaySequence` really is a factory test.** It is reachable only with a
+  `P3.1 → P3.0` loopback fitted on a test connector (§12), and all ten steps and their input
+  gates have since been recovered from the listing.
 
 ---
 
@@ -805,20 +830,6 @@ and reset the CPU. Key injection sidesteps all of this and keeps the original sa
 completely intact.
 
 ---
-
-## 14. Remaining gaps
-
-Static analysis has taken this about as far as it goes. What is left needs the bench:
-
-1. **Which physical relay `P4.2` is** — K103 Zuluft or K105 Extern. Logic probe on the MCU
-   pin or the relay coil; the firmware only tells us it is an optional, `#`-key-operated
-   output (§11).
-2. **`P1.0` and `P1.1`** — almost certainly the safety/level chain and the external steam
-   contact respectively, from what they gate, but the terminal they land on is not derivable
-   from the code.
-3. The unreferenced table at `CODE:0x175F` (§8) — no `MOV DPTR,#imm` points at it.
-
-None of these block the interface work in §13.
 
 ## 15. Function index
 
@@ -1498,7 +1509,7 @@ to NVRAM.
 
 ### The 10-minute heater delay is not a timer
 
-§13.5 and §14 step 10 both say the heater comes on "nach ca. 10 Minuten". **There is no such
+Manual §13.5 and manual §14 step 10 both say the heater comes on "nach ca. 10 Minuten". **There is no such
 timer in the firmware.** `Heater_Regulate` is gated by `In_P1_0_SafetyChain` (`P1.0`) and
 nothing else. So the ten minutes is simply how long the vessel takes to fill — which is good
 independent evidence that **`P1.0` is the water-level probe**, upgrading that from a guess
@@ -1508,7 +1519,7 @@ independent evidence that **`P1.0` is the water-level probe**, upgrading that fr
 
 The system schematic labels the external switches as *changeover* switches, not simple
 contacts. That is exactly the XOR in `Out_P4_3_Light` — panel flag XOR `In_ExtLightSwitchToggle`
-— and confirms the wall switch and the panel key behave as a two-way pair (§4, §11a).
+— and confirms the wall switch and the panel key behave as a two-way pair (§4, §13a).
 
 ### The panel cable is 8 × 0.25 mm²
 
@@ -1539,7 +1550,7 @@ range, which is the context for `DAPR = 0x06` compressing the conversion window 
 
 ### There is no operating-hour counter
 
-§14 recommends descaling "nach ca. 50 Betriebsstunden" with a table of intervals by water
+Manual §14 recommends descaling "nach ca. 50 Betriebsstunden" with a table of intervals by water
 hardness. Nothing in the firmware counts operating hours — no such variable exists in IRAM,
 XDATA or the NVRAM map. It is advice to the operator, not a machine function. Worth knowing
 before hunting for a service counter to reset.
@@ -1557,7 +1568,7 @@ sits inside `Auto_EvaluateSchedule`'s **manual-mode** branch, reached only when
 *Zuluft-Gebläse* is art. 683303 behind `K103`. There is also a **Notrufschalter, 24 V**
 (art. 681120) in the catalogue — an emergency-call switch, and the most plausible customer for
 `K105 Extern`, though the manual never connects the two explicitly. That remains one of the
-open bench items in §14.
+open bench items in §5.
 
 ## 22. The board photo — `cache_26755988.jpg`
 

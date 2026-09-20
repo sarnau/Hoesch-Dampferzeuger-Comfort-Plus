@@ -282,9 +282,15 @@ CODE:0d2c  ...               ; lower clamp to 0x0064 = 100 = 10.0 C
 ```
 
 So the **firmware already allows 10.0 – 55.0 °C**, even though the manual documents 50 °C as
-the maximum. You very likely do not need a firmware patch to get a higher setpoint — you just
-need to be able to drive the keys. (If you ever do want to change it, the four immediates at
-`0x0D1B`, `0x0D21`, `0x0D25`, `0x0D29` are the only places to touch.)
+the maximum. No firmware patch is needed to reach the higher setpoint — only the ability to
+drive the keys, which §13 provides.
+
+**These limits are not to be raised.** Widening the clamp is out of scope for this project by
+decision, not by difficulty: the bound is the one thing standing between a key-injection bug
+and an unbounded setpoint, and the heater's only other protection is a hardware STB at 135 °C
+that the firmware can neither observe nor override (§27). The four immediates at `0x0D1B`,
+`0x0D21`, `0x0D25` and `0x0D29` are recorded here to document where the bound lives, not as a
+patch target.
 
 ### Error codes
 
@@ -1408,10 +1414,20 @@ convention on the physical EPROM label, `#88F4` for `DG-Basis V1.02`.
 two switch dispatchers — and none of them walks the ROM. Because CODE coverage is 100 % (§19),
 that is a sound negative rather than a failure to find one.
 
-**So a patched ROM needs no checksum fixup.** The sum is a production and labelling convention
-only. If you do patch something — the 55.0 °C setpoint clamp at `0x0D1B`/`0x0D21`/`0x0D25`/
-`0x0D29` being the obvious candidate — recompute the sum and rename the file to match, purely
-so the label stays honest.
+**So a patched ROM would need no checksum fixup.** The sum is a production and labelling
+convention only; nothing in the machine would reject an image whose bytes no longer add up to
+`0x7F61`. That is a fact about the firmware, not a recommendation.
+
+**No ROM patch is planned, and the setpoint clamp in particular is off the table.** The
+55.0 °C upper limit at `CODE:0x0D16`/`0x0D2C` stays as it is — see §7. Every function this
+project set out to add is reachable from outside the microcontroller: the *Muenz* terminals for
+steam, the *Licht* terminals for light, the `Anzeige` port for read-back, and the panel key
+contacts for the fan and the setpoint (§13, §28). The ROM is documentation here, not a
+deliverable.
+
+If some *other* change ever does become necessary, recompute the sum and rename the file to
+match, purely so the label stays honest — and re-read §4 first, because any new code path that
+writes `P4` outside `Outputs_UpdateP4` will trip the redundant-flag check and reset the CPU.
 
 ## 24. The 8-wire panel cable
 

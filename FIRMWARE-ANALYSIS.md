@@ -220,7 +220,83 @@ On any mismatch it spins at `0x0210` writing `P4 = 0xFF` (everything off) and st
 the watchdog, so the C515 resets. It also toggles `P5.4` every pass, which is almost certainly
 retriggering an external monoflop in series with the relay supply.
 
-This is textbook IEC 60730 Class B design for an appliance that boils water. **Do not defeat it.**
+### Why every output is two bits, not one
+
+The standard is **IEC 60730-1 Annex H** — *Automatic electrical controls, requirements for
+electronic controls* — which is what EN 60335 pulls in for household appliances. (It is IEC,
+not IEEE; worth knowing if you go looking for it.) Annex H grades control software A, B or C.
+**Class B** applies to controls whose failure could cause an unsafe condition but not directly
+a hazard to life, which is where a 9 kW element boiling water in an occupied cabin sits.
+
+Class B does not ask you to prevent memory faults. It asks you to **detect** them, and to fail
+safe when they happen. Annex H tabulates acceptable measures per component; for variable memory
+the recognised ones are a periodic RAM self-test, or **redundant storage with comparison**. This
+firmware takes the second route, and applies it at three levels.
+
+**A single bit has no redundancy.** If one flag held each relay, then any event that flips
+it — a soft error, EMI on the bus, a wild pointer, a stack overrun, a brown-out mid-write —
+changes the output, and nothing downstream can tell the difference between a corrupted bit and
+a legitimate command. The relay simply comes on.
+
+A complementary pair stores one bit of information in two bits, so only two of the four states
+are legal:
+
+| on | off | meaning |
+|---|---|---|
+| 1 | 0 | legally on |
+| 0 | 1 | legally off |
+| 0 | 0 | **corrupt** |
+| 1 | 1 | **corrupt** |
+
+That buys two distinct things, and the two macros in the reconstruction are exactly those two
+questions asked of the same pair:
+
+```c
+#define RELAY_ON(on, off)   ((on) && !(off))    /* should this be energised? */
+#define PAIR_OK(on, off)    ((on) != (off))     /* is this pair still intact? */
+```
+
+**`RELAY_ON` is the fail-safe half.** It is deliberately not `on`, and not `!off` — it demands
+the one legal on-state. Both corrupt states therefore read as *off*. The output fails safe
+without anything having to notice the fault first, which matters because detection runs once
+per pass and a fault can happen between passes.
+
+**`PAIR_OK` is the detection half.** `Watchdog_ServiceAndCheck` tests all eight pairs and, on
+any mismatch, stops refreshing the watchdog so the CPU resets — rather than limping on with a
+known-corrupt image. Note the two predicates are independent: `RELAY_ON` false does not mean
+corrupt (it is the normal off state), and `PAIR_OK` true does not mean on. You need both.
+
+**The same idea is then applied twice more, at wider granularity:**
+
+* `Relay_Shadow` and `Relay_ShadowInv` are a byte-level complementary pair — the same encoding
+  covering all eight outputs at once, which catches a fault that hit the shadow rather than the
+  flags.
+* `Relay_Shadow == P4` reads the port **back** and compares. That is the Annex H plausibility
+  check on the I/O itself, and it is the only test that can catch a fault outside the CPU — a
+  driver that has failed short, or a pin that is not doing what the register says.
+
+Together they cover the flags, the summary of the flags, and the hardware the summary claims to
+describe.
+
+**One observation about the bit allocation.** No pair has both halves in the same byte:
+
+| | on | off | | | on | off |
+|---|---|---|---|---|---|---|
+| `P4.0` | `21.6` | `25.0` | | `P4.4` | `20.4` | `23.6` |
+| `P4.1` | `24.1` | `22.0` | | `P4.5` | `24.2` | `22.1` |
+| `P4.2` | `20.0` | `23.1` | | `P4.6` | `24.5` | `22.4` |
+| `P4.3` | `24.7` | `23.0` | | `P4.7` | `20.6` | `24.0` |
+
+So a corruption that takes out a whole byte — a stray `MOV` to a direct address, a stack
+smash — cannot flip both halves of any pair coherently. It always breaks a pair, and is always
+detected. Whether that was designed or fell out of BL51's allocation order cannot be proved:
+eight pairs scattered over six bytes would avoid all collisions by chance about a quarter of
+the time. Either way the property holds for this build.
+
+This is textbook Class B design for an appliance that boils water. **Do not defeat it** — and
+in particular, do not "simplify" an output to a single flag, and do not write `P4` from
+anywhere but `Outputs_UpdateP4`. Either change removes the detection and the fail-safe
+direction at once.
 
 ---
 

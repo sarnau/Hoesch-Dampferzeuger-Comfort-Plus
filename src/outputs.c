@@ -6,6 +6,10 @@
  * mirrored into a shadow byte and its complement, which the watchdog service
  * routine verifies against the port before it will refresh the watchdog.
  *
+ * This is redundant storage with comparison, per IEC 60730-1 Annex H Class B.
+ * See the block comment on RELAY_ON / PAIR_OK in dgplus.h for why each output
+ * needs two bits and why the two predicates are not interchangeable.
+ *
  * P4 is active low because the chain is
  *      P4.x -> 74HCT540 inverting buffer -> ULN2003A Darlington -> coil
  * A ULN2003 channel conducts on a HIGH input and the 540 inverts, so P4.x = 0

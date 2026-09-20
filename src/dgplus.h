@@ -1157,6 +1157,53 @@ enum UiStateValue {   /* 1 byte */
  * that is -1, which is also why the plausibility window starts at 1. */
 #define TEMP_INVALID            ((int)0xFFFF)
 
+/* --------------------------------------------------------------------
+ * Relay flag pairs - IEC 60730-1 Annex H, Class B
+ *
+ * Every relay is held as TWO bits, not one, and these are the two questions
+ * asked of that pair. Do not collapse either into a single flag.
+ *
+ * The standard is IEC 60730-1 Annex H (the appliance-controls standard that
+ * EN 60335 pulls in - IEC, not IEEE). Class B covers controls whose failure
+ * could cause an unsafe condition, which is where a 9 kW element boiling
+ * water in an occupied cabin sits. It does not require preventing memory
+ * faults; it requires DETECTING them and failing safe. For variable memory
+ * the recognised measures are a periodic RAM self-test or redundant storage
+ * with comparison, and this firmware takes the second route.
+ *
+ * One bit has no redundancy: anything that flips it - a soft error, EMI, a
+ * wild pointer, a stack overrun, a brown-out mid-write - turns the relay on,
+ * and nothing downstream can tell that from a real command. Two complementary
+ * bits make only two of the four states legal:
+ *
+ *      on off
+ *       1  0   legally on
+ *       0  1   legally off
+ *       0  0   corrupt
+ *       1  1   corrupt
+ *
+ * RELAY_ON is the FAIL-SAFE half. It is deliberately neither `on` nor `!off`:
+ * it demands the one legal on-state, so both corrupt states read as off. The
+ * output fails safe without anything having to notice first - which matters,
+ * because detection runs once per pass and a fault can land between passes.
+ *
+ * PAIR_OK is the DETECTION half. Watchdog_ServiceAndCheck tests all eight
+ * pairs and, on any mismatch, stops refreshing the watchdog so the CPU resets
+ * rather than limping on with a known-corrupt image.
+ *
+ * The two are independent. RELAY_ON false does not mean corrupt - it is the
+ * normal off state. PAIR_OK true does not mean on. Both are needed.
+ *
+ * The same encoding is applied twice more, at wider granularity:
+ * Relay_Shadow / Relay_ShadowInv are a byte-level complementary pair, and
+ * Relay_Shadow is then compared against P4 read back from the port - the
+ * plausibility check on the I/O itself, and the only test that can catch a
+ * fault outside the CPU.
+ *
+ * Note also that no pair has both halves in the same byte (see section 4 of
+ * FIRMWARE-ANALYSIS.md), so a whole-byte corruption always breaks a pair
+ * instead of flipping it coherently.
+ */
 #define RELAY_ON(on, off)       ((on) && !(off))
 #define PAIR_OK(on, off)        ((on) != (off))
 

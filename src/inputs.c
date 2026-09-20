@@ -79,7 +79,7 @@ void Input_Edge_P1_2(void)
 
     if (In_P1_2_EdgeState) {
         if (P1_2_Last == 0 && before == 0)
-            In_ExtLightSwitchToggle = ~In_ExtLightSwitchToggle;
+            In_ExtLightSwitchToggle = !In_ExtLightSwitchToggle;
         In_P1_2_EdgeState = 0;
     }
 
@@ -112,7 +112,12 @@ void Inputs_SampleAll(void)
 
 void Toggle_P3_1(void)
 {
-    TXD = ~TXD;
+    /* RECONSTRUCTION: this must be ! and not ~. On a bit object ~ promotes to
+     * int, so ~TXD is 0xFFFE or 0xFFFF - both non-zero - and the assignment
+     * back to the bit writes 1 every time. The pin then never toggles, which
+     * nothing in RAM shows; sim/signals.py caught it at the pin. The original
+     * is a single CPL P3.1. */
+    TXD = !TXD;
 }
 
 void TestMode_LoopbackDetect(void)
@@ -144,105 +149,115 @@ void TestMode_LoopbackDetect(void)
  * the index back to 1. */
 void FactoryTest_RelaySequence(void)
 {
-    if (FactoryTest_Step >= FactoryTest_Restart) {
-        if (FactoryTest_Step == FactoryTest_Restart)
-            FactoryTest_Step = FactoryTest_Steam;
-        return;
+    if (FactoryTest_Step < FactoryTest_Restart) {
+
+        switch (FactoryTest_Step) {
+
+        case FactoryTest_AllOff:      /* all relays off */
+            Outputs_AllOff();
+            Outputs_UpdateP4();
+            if (P1_2 == 1 && P1_1 == 1 && P1_0 == 1)
+                FactoryTest_Step++;
+            break;
+
+        case FactoryTest_Steam:       /* P4.6 steam enable */
+            if (P1_2 == 1 && P1_1 == 1 && P1_0 == 0) {
+                Outputs_AllOff();
+                Outputs_UpdateP4();
+                RELAY_REQUEST(Req_P4_6_Steam, 1);
+                FactoryTest_Step++;
+            }
+            break;
+
+        case FactoryTest_Abluft:      /* P4.5 Abluft */
+            if (P1_2 == 1 && P1_1 == 0 && P1_0 == 1) {
+                Outputs_AllOff();
+                Outputs_UpdateP4();
+                RELAY_REQUEST(Req_P4_5_Abluft, 1);
+                FactoryTest_Step++;
+            }
+            break;
+
+        case FactoryTest_P4_4:        /* P4.4 */
+            if (P1_2 == 0 && P1_1 == 1 && P1_0 == 1) {
+                Outputs_AllOff();
+                Outputs_UpdateP4();
+                RELAY_REQUEST(Req_P4_4, 1);
+                FactoryTest_Step++;
+            }
+            break;
+
+        case FactoryTest_Light:       /* P4.3 light */
+            if (P1_2 == 1 && P1_1 == 1 && P1_0 == 0) {
+                Outputs_AllOff();
+                Outputs_UpdateP4();
+                RELAY_REQUEST(Req_P4_3_Light, 1);
+                FactoryTest_Step++;
+            }
+            break;
+
+        case FactoryTest_Option:      /* P4.2 option relay */
+            if (P1_2 == 1 && P1_1 == 0 && P1_0 == 1) {
+                Outputs_AllOff();
+                Outputs_UpdateP4();
+                RELAY_REQUEST(Req_P4_2_Option, 1);
+                FactoryTest_Step++;
+            }
+            break;
+
+        case FactoryTest_Pump:        /* P4.0 fragrance pump */
+            if (P1_2 == 0 && P1_1 == 1 && P1_0 == 1) {
+                Outputs_AllOff();
+                Outputs_UpdateP4();
+                RELAY_REQUEST(Req_P4_0_Pump, 1);
+                FactoryTest_Step++;
+            }
+            break;
+
+        case FactoryTest_Heater:      /* P4.7 heater */
+            if (P1_2 == 1 && P1_1 == 1 && P1_0 == 0) {
+                Outputs_AllOff();
+                Outputs_UpdateP4();
+                RELAY_REQUEST(Req_P4_7_Heater, 1);
+                FactoryTest_Step++;
+            }
+            break;
+
+        case FactoryTest_AllOn:       /* everything on together */
+            /* CODE:1b33. These last two cases are close enough to the end of the
+             * function to branch straight to the exit, so their tests read the
+             * other way round from cases 0-7: there a Jxx goes to the NEXT check,
+             * here it goes to the exit. Reading them as if they matched the
+             * earlier ones inverts all six conditions. */
+            if (P1_2 == 1 && P1_1 == 0 && P1_0 == 1) {
+                Outputs_AllOff();
+                Outputs_UpdateP4();
+                RELAY_REQUEST(Req_P4_6_Steam, 1);
+                RELAY_REQUEST(Req_P4_5_Abluft, 1);
+                RELAY_REQUEST(Req_P4_4, 1);
+                RELAY_REQUEST(Req_P4_3_Light, 1);
+                RELAY_REQUEST(Req_P4_2_Option, 1);
+                RELAY_REQUEST(Req_P4_0_Pump, 1);
+                RELAY_REQUEST(Req_P4_7_Heater, 1);
+                FactoryTest_Step++;
+            }
+            break;
+
+        case FactoryTest_FinalOff:    /* off again, then wrap */
+            if (P1_2 == 0 && P1_1 == 1 && P1_0 == 1) {   /* CODE:1b74 */
+                Outputs_AllOff();
+                Outputs_UpdateP4();
+                FactoryTest_Step++;
+            }
+            break;
+        }
     }
 
-    switch (FactoryTest_Step) {
-
-    case FactoryTest_AllOff:      /* all relays off */
-        Outputs_AllOff();
-        Outputs_UpdateP4();
-        if (P1_2 == 1 && P1_1 == 1 && P1_0 == 1)
-            FactoryTest_Step++;
-        break;
-
-    case FactoryTest_Steam:       /* P4.6 steam enable */
-        if (P1_2 == 1 && P1_1 == 1 && P1_0 == 0) {
-            Outputs_AllOff();
-            Outputs_UpdateP4();
-            RELAY_REQUEST(Req_P4_6_Steam, 1);
-            FactoryTest_Step++;
-        }
-        break;
-
-    case FactoryTest_Abluft:      /* P4.5 Abluft */
-        if (P1_2 == 1 && P1_1 == 0 && P1_0 == 1) {
-            Outputs_AllOff();
-            Outputs_UpdateP4();
-            RELAY_REQUEST(Req_P4_5_Abluft, 1);
-            FactoryTest_Step++;
-        }
-        break;
-
-    case FactoryTest_P4_4:        /* P4.4 */
-        if (P1_2 == 0 && P1_1 == 1 && P1_0 == 1) {
-            Outputs_AllOff();
-            Outputs_UpdateP4();
-            RELAY_REQUEST(Req_P4_4, 1);
-            FactoryTest_Step++;
-        }
-        break;
-
-    case FactoryTest_Light:       /* P4.3 light */
-        if (P1_2 == 1 && P1_1 == 1 && P1_0 == 0) {
-            Outputs_AllOff();
-            Outputs_UpdateP4();
-            RELAY_REQUEST(Req_P4_3_Light, 1);
-            FactoryTest_Step++;
-        }
-        break;
-
-    case FactoryTest_Option:      /* P4.2 option relay */
-        if (P1_2 == 1 && P1_1 == 0 && P1_0 == 1) {
-            Outputs_AllOff();
-            Outputs_UpdateP4();
-            RELAY_REQUEST(Req_P4_2_Option, 1);
-            FactoryTest_Step++;
-        }
-        break;
-
-    case FactoryTest_Pump:        /* P4.0 fragrance pump */
-        if (P1_2 == 0 && P1_1 == 1 && P1_0 == 1) {
-            Outputs_AllOff();
-            Outputs_UpdateP4();
-            RELAY_REQUEST(Req_P4_0_Pump, 1);
-            FactoryTest_Step++;
-        }
-        break;
-
-    case FactoryTest_Heater:      /* P4.7 heater */
-        if (P1_2 == 1 && P1_1 == 1 && P1_0 == 0) {
-            Outputs_AllOff();
-            Outputs_UpdateP4();
-            RELAY_REQUEST(Req_P4_7_Heater, 1);
-            FactoryTest_Step++;
-        }
-        break;
-
-    case FactoryTest_AllOn:       /* everything on together */
-        if (P1_2 == 0 && P1_1 == 1 && P1_0 == 0) {
-            Outputs_AllOff();
-            Outputs_UpdateP4();
-            RELAY_REQUEST(Req_P4_6_Steam, 1);
-            RELAY_REQUEST(Req_P4_5_Abluft, 1);
-            RELAY_REQUEST(Req_P4_4, 1);
-            RELAY_REQUEST(Req_P4_3_Light, 1);
-            RELAY_REQUEST(Req_P4_2_Option, 1);
-            RELAY_REQUEST(Req_P4_0_Pump, 1);
-            RELAY_REQUEST(Req_P4_7_Heater, 1);
-            FactoryTest_Step++;
-        }
-        break;
-
-    case FactoryTest_FinalOff:    /* off again, then wrap */
-        if (P1_2 == 1 && P1_1 == 0 && P1_0 == 0) {
-            Outputs_AllOff();
-            Outputs_UpdateP4();
-            FactoryTest_Step++;
-        }
-        break;
-    }
+    /* CODE:1b97. Every path through the function falls into this, INCLUDING
+     * the one that has just incremented the step - so step 10 wraps to 1 in
+     * the same pass that reached it, not in the next one. Hoisting it to a
+     * guard at the top of the function leaves the machine sitting on step 10
+     * for one extra pass. */
+    if (FactoryTest_Step == FactoryTest_Restart)
+        FactoryTest_Step = FactoryTest_Steam;
 }

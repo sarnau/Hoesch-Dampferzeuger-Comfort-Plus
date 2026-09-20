@@ -153,7 +153,7 @@ void Panel_Update(void)
 
     case ScreenNum_ClockBlink:
         Disp_RenderClock_HHMM();
-        Blink_ColonOff = ~Tick_1Hz_Blink;
+        Blink_ColonOff = !Tick_1Hz_Blink;
         break;
 
     case ScreenNum_Temperature:
@@ -162,7 +162,7 @@ void Panel_Update(void)
 
     case ScreenNum_TemperatureBlink:
         Disp_RenderTemperature();
-        Blink_ColonOff = ~Tick_1Hz_Blink;
+        Blink_ColonOff = !Tick_1Hz_Blink;
         break;
 
     case ScreenNum_Fault:
@@ -212,7 +212,7 @@ void Panel_Update(void)
 
     case ScreenNum_ValueBlink:
         Disp_Render4Digit_BlankLeading();
-        Blink_ColonOff = ~Tick_1Hz_Blink;
+        Blink_ColonOff = !Tick_1Hz_Blink;
         break;
 
     default:

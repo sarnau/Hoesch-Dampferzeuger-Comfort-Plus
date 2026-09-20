@@ -285,22 +285,106 @@ the wrong bound.
 Caught as `P4` reading `0x3F` in the original — steam and heater energised by
 the test — against `0xFF` in the reconstruction.
 
+## Checking the pins, not the memory
+
+`make signals`. Everything above compares *state*: the bytes in RAM at a chosen
+moment. State can agree while the wires disagree — a relay that pulses and
+comes back before the next sample, a display frame with the digits in a
+different order, an EEPROM transaction one build skips. What the machine
+actually does is what leaves the chip.
+
+So `signals.py` samples the ports on every write to them and decodes the result
+the way a logic analyser on the board would:
+
+| bus | pins | note |
+|---|---|---|
+| panel I²C | SCL `P1.6`, SDA `P1.7` | **inverted** by the 74HCT540 buffers — the wire is the complement of the pin |
+| EEPROM I²C | SCL `P5.6`, SDA `P5.5` | driven directly |
+| relays | `P4` | as a sequence of transitions |
+
+Nothing in it knows how either build passes arguments or what its functions are
+called. The two images are compared only through their pins, which is the one
+interface that has to match for the hardware to behave the same. uCsim has no
+I²C slaves, so every acknowledge reads back as NAK in both — the addresses, the
+byte values and the framing are still real.
+
+Three windows: start-up from `main`, steady state from pass 12, and the factory
+relay test. The first two decode cleanly into traffic one can read against the
+datasheets —
+
+    START ADDR 38 W  00 47 BF 87 4F 3F  STOP        SAA1064: subaddress,
+                                                    control, four digits
+    START ADDR 20 W  FF  STOP                       PCF8574 LED port
+    START ADDR 50 W  01  START ADDR 50 R  FF FF FF FF  STOP
+                                                    the four service bytes
+                                                    from the 24Cxx
+
+The relay test needs the harness to play the jig. It cannot be reached by
+writing `RunMode`: `TestMode_LoopbackDetect` runs at the top of every pass and
+puts it straight back to 0. So the harness writes `P3` at each pass such that
+`P3.0` will match `P3.1` after `Toggle_P3_1` flips it, alternating; after four
+matching highs and four matching lows the firmware sets `RunMode = 1` by
+itself, exactly as a strap on the test connector would. `P1.0`–`P1.2` then walk
+the three-bit patterns that step the sequence (FIRMWARE-ANALYSIS.md §12), and
+`P4` is sampled once per pass.
+
+### 9. `~` on a bit always yields 1 (fixed)
+
+`Toggle_P3_1` is one instruction in the original, `CPL P3.1`. The
+reconstruction had `TXD = ~TXD`, which does not toggle anything: on a bit
+object `~` promotes to `int`, so `~TXD` is `0xFFFE` or `0xFFFF` — both non-zero
+— and the assignment back to the bit writes 1 every time. **The pin never
+moved.**
+
+Nothing in RAM shows this, which is why six months of state comparison would
+not have found it. Three more sites had the same mistake, all now `!`:
+
+| site | what stopped working |
+|---|---|
+| `TXD = ~TXD` | `P3.1` never toggles, so the factory test is unreachable |
+| `P5_4 = ~P5_4` | the external monoflop is never re-triggered |
+| `Blink_ColonOff = ~Tick_1Hz_Blink` ×3 | the colon never blinks |
+| `In_ExtLightSwitchToggle = ~In_ExtLightSwitchToggle` | the external light switch latches on |
+
+### 10. Two relay-test gates were inverted (fixed)
+
+With the jig playing, the sequence ran in the original and stalled at step 8 in
+the reconstruction. Steps 8 and 9 sit close enough to the end of
+`FactoryTest_RelaySequence` to branch **straight to the exit**, where steps 0–7
+branch to the next test — so their conditional jumps read the other way round.
+Reading them in the shape of the earlier ones inverts all six conditions.
+
+### 11. The step wrap was one pass late (fixed)
+
+`step == 10 → step = 1` is the function's common tail at `CODE:1B97`, reached
+by the path that has just incremented the step. The reconstruction had hoisted
+it to a guard at the top of the function, which leaves the machine on step 10
+for one extra pass. The waveform showed it as a single sample's disagreement
+out of 78.
+
 ### Where it stands
     IRAM   42 differ - none unexplained
     XDATA  10 differ - none unexplained
     P4      matches exactly, in every scenario
 
-    scenarios  7, all watched values agree
+    scenarios  13, all watched values agree (102 values)
+    coverage   93 of 93 functions = 100%
+    pins       panel I2C, EEPROM I2C and P4 identical in all three windows
 
 Every remaining difference is transient state, a deliberate exemption, or the
 two builds not executing the same number of cycles.
 
-Four separate IRAM collisions have now been found this way - the stack, the
-parameter slots, the bit variables and the boolean temporaries - and every one
-of them linked without a warning. The common cause is worth stating once more:
+Eleven defects in the reconstruction have been found by running it, four of
+them IRAM collisions - the stack, the parameter slots, the bit variables and
+the boolean temporaries - and every one of those linked without a warning. The common cause is worth stating once more:
 **`__at` declarations reserve nothing from SDCC's allocator.** It will place
 its own storage on top of the firmware's, quietly, and only running the code
 shows it.
+
+The last three were found only at the pins, and they are a different lesson:
+a reconstruction can hold exactly the right bytes in exactly the right places
+and still drive the hardware wrongly. Comparing memory is necessary and it is
+not sufficient.
 
 There is a deeper point underneath. The original fits its locals into the same
 `0x08`–`0x7C` space as its globals because BL51 *overlays* them along the call

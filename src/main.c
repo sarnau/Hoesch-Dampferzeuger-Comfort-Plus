@@ -143,7 +143,7 @@ void Watchdog_ServiceAndCheck(void)
     while (bad)
         P4 = 0xFF;          /* never returns: the watchdog will reset us */
 
-    P5_4 = ~P5_4;           /* external monoflop / safety relay enable */
+    P5_4 = !P5_4;           /* external monoflop / safety relay enable */
 
     EAL = 0;
     WDT  = 1;

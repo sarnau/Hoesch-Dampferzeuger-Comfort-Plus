@@ -762,6 +762,34 @@ normal control chain, which steps through the relays one at a time.
 So the sequence at `0x1964` is a production test that cannot be reached accidentally; it
 needs a `P3.1 → P3.0` loopback. Earlier marked unverified — now settled.
 
+Each of the ten steps is gated on a three-bit pattern presented on `P1.0`–`P1.2`, which is
+how the jig advances it. Every step first calls `Outputs_AllOff` + `Outputs_UpdateP4`, so only
+one relay is ever energised at a time until step 8:
+
+| step | at | `P1.2` `P1.1` `P1.0` | energises |
+|---|---|---|---|
+| 0 `AllOff` | `0x19A0` | 1 1 1 | nothing — the resting state |
+| 1 `Steam` | `0x19CF` | 1 1 0 | `P4.6` steam enable |
+| 2 `Abluft` | `0x1A02` | 1 0 1 | `P4.5` Abluft |
+| 3 `P4_4` | `0x1A35` | 0 1 1 | `P4.4` K103 Zuluft |
+| 4 `Light` | `0x1A68` | 1 1 0 | `P4.3` light |
+| 5 `Option` | `0x1A9B` | 1 0 1 | `P4.2` option relay |
+| 6 `Pump` | `0x1ACE` | 0 1 1 | `P4.0` fragrance pump |
+| 7 `Heater` | `0x1B01` | 1 1 0 | `P4.7` heater |
+| 8 `AllOn` | `0x1B33` | 1 0 1 | all seven together |
+| 9 `FinalOff` | `0x1B74` | 0 1 1 | nothing, then wrap to step 1 |
+
+The pattern cycles `110`, `101`, `011` three times over, so the jig needs one three-position
+input and no memory of where it is.
+
+Two details of the coding are easy to get wrong, and both were got wrong in the first
+reconstruction before `sim/signals.py` caught them at the pins. Steps 8 and 9 sit close enough
+to the end of the function to branch **straight to the exit**, where steps 0–7 branch to the
+next test — so their conditional jumps read the other way round, and copying the earlier
+shape inverts all six conditions. And the `step == 10 → step = 1` wrap at `0x1B97` is the
+function's common tail, reached by the path that has *just* incremented the step, so the wrap
+happens in the same pass rather than the next one.
+
 ## 13. How to add the external interface
 
 Three routes, in increasing order of effort.

@@ -179,12 +179,12 @@ void NVRAM_ValidateAll(void)
   Scratch_Bool = Scratch16._0_1_ < 5U - ((((byte)Scratch16 < 0xa1) << 7) >> 7) & Scratch_Bool;
   if (-1 < (char)((Scratch_Bool ^ 1) << 7)) {
     UiState = UiState_Normal;
-    Nvram_ValidFlag = 1;
+    Nvram_ValidFlag = UiState_Normal;
     return;
   }
   Nvram_AutoModeFlag = 0;
   Nvram_AutoModeFlagInv = 1;
-  Nvram_ValidFlag = 0xff;
+  Nvram_ValidFlag = UiState_ErrorDisplay;
   UiState = UiState_LoadingDefaults;
   ErrorCode = 6;
   return;
@@ -213,13 +213,13 @@ void RTC_CheckValid_SetF06(void)
   if ((char)((Scratch_Bool ^ 1) << 7) < '\0') {
     *(undefined1 *)CONCAT11(Ptr_AutoMode._0_1_,Ptr_AutoMode._1_1_) = 0;
     *(undefined1 *)CONCAT11(Ptr_Nvram0791._0_1_,Ptr_Nvram0791._1_1_) = 1;
-    Nvram_ValidFlag = 0xff;
+    Nvram_ValidFlag = UiState_ErrorDisplay;
     UiState = UiState_LoadingDefaults;
     ErrorCode = 6;
     return;
   }
   UiState = UiState_Normal;
-  Nvram_ValidFlag = 1;
+  Nvram_ValidFlag = UiState_Normal;
   return;
 }
 
@@ -500,7 +500,7 @@ void RTC_GetMinutesSinceMidnight(void)
             ((CARRY1(minutesUnits,minutesTens) << 7) >> 7))) {
     ErrorCode = 6;
     UiState = UiState_LoadingDefaults;
-    Nvram_ValidFlag = 0xff;
+    Nvram_ValidFlag = UiState_ErrorDisplay;
   }
   return;
 }
@@ -2076,7 +2076,7 @@ void NVRAM_LoadFactoryDefaults(void)
     Rtc_Control = 0;
     Defaults_StepCount = 0;
     UiState = Nvram_ValidFlag;
-    Nvram_ValidFlag = 1;
+    Nvram_ValidFlag = UiState_Normal;
   }
   return;
 }

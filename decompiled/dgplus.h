@@ -424,7 +424,7 @@ xdata  unsigned char        Relay_Shadow               _at_ 0x0000;
 xdata  unsigned char        Dead_Xdata0001             _at_ 0x0001;
 xdata  unsigned char        Opt_HashTogglesP4_2        _at_ 0x0005;
 xdata  unsigned char        Opt_P4_4_Hysteresis        _at_ 0x0006;
-xdata  unsigned char        Nvram_ValidFlag            _at_ 0x0007;
+xdata  unsigned char /*UiStateValue*/ Nvram_ValidFlag            _at_ 0x0007;
 xdata  unsigned char        Opt_PumpDoseTime           _at_ 0x0008;
 xdata  unsigned char        Relay_ShadowInv            _at_ 0x0009;
 xdata  unsigned char        TempCalTrim                _at_ 0x000A;

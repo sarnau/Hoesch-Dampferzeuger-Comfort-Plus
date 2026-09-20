@@ -34,11 +34,11 @@ static void Nvram_SetValid(bit ok)
 {
     if (ok) {
         UiState         = UiState_Normal;
-        Nvram_ValidFlag = 1;
+        Nvram_ValidFlag = UiState_Normal;
     } else {
         Nvram_AutoModeFlag    = 0;      /* leave automatic mode */
         Nvram_AutoModeFlagInv = 1;
-        Nvram_ValidFlag       = 0xFF;
+        Nvram_ValidFlag       = UiState_ErrorDisplay;
         UiState               = UiState_LoadingDefaults;
         ErrorCode             = ERR_NVRAM;
     }
@@ -62,7 +62,7 @@ unsigned int RTC_GetMinutesSinceMidnight(void)
     if (minutes > MINUTES_PER_DAY) {
         ErrorCode       = ERR_NVRAM;
         UiState         = UiState_LoadingDefaults;
-        Nvram_ValidFlag = 0xFF;
+        Nvram_ValidFlag = UiState_ErrorDisplay;
     }
 
     return minutes;
@@ -143,10 +143,16 @@ void NVRAM_ValidateAll(void)
  * in the seconds register, and set the bit in the hours register that the
  * datasheet calls FT, before finally zeroing the whole calendar.
  *
- * NOTE the last line but one. UiState is restored from Nvram_ValidFlag, which
- * only ever holds 1 or 0xFF - so that byte is not merely a validity flag, it
- * carries the state to RESUME into when the load finishes: 0xFF to show the
- * error, 1 to return to the normal screen. */
+ * NOTE the last line but one. Nvram_ValidFlag is typed as a UiState, because
+ * that is what it holds: its only two values are UiState_Normal and
+ * UiState_ErrorDisplay, and its only read in the whole ROM is the one below,
+ * which assigns it straight into UiState. Nothing ever tests it, so despite
+ * the name it is not a validity flag at all - it carries the state to RESUME
+ * into when the load finishes.
+ *
+ * Nor is it really persistent: the C51 init table writes UiState_Normal into
+ * it on every reset. It lives in the TimeKeeper only because the M48T02 IS
+ * this machine's entire XDATA space. */
 void NVRAM_LoadFactoryDefaults(void)
 {
     unsigned char i;
@@ -189,6 +195,6 @@ void NVRAM_LoadFactoryDefaults(void)
 
         Defaults_StepCount = 0;
         UiState            = Nvram_ValidFlag;   /* the resume state */
-        Nvram_ValidFlag    = 1;
+        Nvram_ValidFlag    = UiState_Normal;
     }
 }

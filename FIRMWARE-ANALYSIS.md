@@ -391,8 +391,8 @@ at power-on, not continuously.** If you are adding an external interface that ca
 write it, validate the pair yourself rather than assuming the firmware will notice.
 
 `Nvram_ValidFlag` (`0x0007`) is *not* part of this scheme, despite sitting nearby
-and looking similar — it holds `1` or `0xFF`, not a complement, and §30 shows it
-is really a saved resume-state.
+and looking similar — it holds `1` or `0xFF`, not a complement. It is typed as a
+`UiState`; see §30.
 
 This is textbook Class B design for an appliance that boils water. **Do not defeat it** — and
 in particular, do not "simplify" an output to a single flag, and do not write `P4` from
@@ -2053,11 +2053,43 @@ ever assigned `1` or `0xFF` — six sites, all literal. So the computed write yi
 `UiState_Normal` or `UiState_ErrorDisplay` and nothing else, and **`UiState` never takes the
 value 0**, which matters because `Ui_Dispatch` has no case for 0 and would silently do nothing.
 
-That also reveals what `Nvram_ValidFlag` really is. It is not merely a validity flag: across
-the 120-tick `NVRAM_LoadFactoryDefaults` sequence it holds the state to **resume into** when
-the load finishes — `0xFF` to show the error, `1` to return to the normal screen — and is then
-reset to `1`. The pairs are kept in step at every site (`UiState = 7` alongside
-`Nvram_ValidFlag = 0xFF`).
+### `Nvram_ValidFlag` is a `UiState`, not a flag
+
+That also reveals what `Nvram_ValidFlag` really is, and the evidence is stronger than the
+values merely matching. There are exactly **four** accesses to `XDATA[0x0007]` in the ROM:
+
+| | | |
+|---|---|---|
+| `CODE:0124` | write | `0xFF` |
+| `CODE:0134` | write | `1` |
+| `CODE:0435` | write | `0xFF` |
+| `CODE:11E6` | **read** | next instruction is `MOV 0x58,A` |
+
+Its only two values are `UiState_Normal` and `UiState_ErrorDisplay`, and its only read feeds
+`UiState` directly. **Nothing ever tests it**, so despite the name it is not a validity flag:
+it is the state to **resume into** when the 120-tick `NVRAM_LoadFactoryDefaults` sequence
+finishes — show the error, or return to the normal screen — after which it is set back to
+`UiState_Normal`. The two are kept in step at every write site (`UiState = UiState_LoadingDefaults`
+alongside `Nvram_ValidFlag = UiState_ErrorDisplay`).
+
+It is therefore **typed as the `UiState` enum** in the database and in both headers, and the
+four writes are equated, so the sequence now decompiles as:
+
+```c
+Nvram_ValidFlag = UiState_ErrorDisplay;
+UiState         = UiState_LoadingDefaults;
+...
+UiState         = Nvram_ValidFlag;          /* resume */
+Nvram_ValidFlag = UiState_Normal;
+```
+
+Nor is it really persistent, despite living in the battery-backed NVRAM: §17 shows the C51
+init table writes `1` into it on every reset. It is there because the M48T02 **is** this
+machine's entire XDATA space — every variable lands in it whether or not it needs to survive
+a power cut — and its address sits inside the service-parameter declaration block of §18.
+
+The name has been left alone rather than corrected to something like `Pending_UiState`,
+so that it still matches the Ghidra database and the earlier sections.
 
 ### How the dispatch is implemented
 

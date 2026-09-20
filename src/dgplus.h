@@ -883,9 +883,9 @@ __xdata __at (0x0006) unsigned char Opt_P4_4_Hysteresis;
 xdata  unsigned char    Opt_P4_4_Hysteresis        _at_ 0x0006;
 #endif
 #ifdef __SDCC
-__xdata __at (0x0007) unsigned char Nvram_ValidFlag;
+__xdata __at (0x0007) unsigned char Nvram_ValidFlag;  /* enum UiStateValue */   /* enum UiStateValue */
 #else
-xdata  unsigned char    Nvram_ValidFlag            _at_ 0x0007;
+xdata  unsigned char    Nvram_ValidFlag            _at_ 0x0007;  /* enum UiStateValue */
 #endif
 #ifdef __SDCC
 __xdata __at (0x0008) unsigned char Opt_PumpDoseTime;

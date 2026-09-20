@@ -1,0 +1,1566 @@
+# DG-Plus V3.00 steam generator — firmware analysis
+
+Binary: `DG-Plus V3.00- NTC #7F61 12.03.01.bin`, 32 KiB EPROM, code occupies `0x0000–0x2790`
+(~10.1 KiB), rest is `0x00` padding. MD5 `500c1b1a659f8810c11d1572d6615460`.
+Built with Keil C51 (the reset stub at `0x25B2` is the standard `?C_START` init-table interpreter;
+`main` is at `0x0223`).
+
+Device family: Hoesch *Dampferzeuger COMFORT Plus 4500/6000/9000/18000*, base board
+art. no. 136052, power module 136053, control panel 136054.
+
+**Goal of this analysis: add an external interface for steam on/off, light on/off, fan on/off
+and temperature setpoint.** The short answer is in [§13](#13-how-to-add-the-external-interface).
+
+---
+
+## 1. Correction applied to the Ghidra database
+
+The program was loaded as generic `8051:BE:16`, whose SFR symbol table comes from an Atmel
+USB-8051 derivative. That mislabels most of the registers this firmware actually uses.
+Corrected in the database (script `~/ghidra_scripts/FixC515.java`, 113 symbols):
+
+| Address | Was labelled | Siemens C515 |
+|---|---|---|
+| `0xD8` | CCON | **ADCON** (A/D control) |
+| `0xD9` | CMOD | **ADDAT** (A/D result) |
+| `0xDA` | CCAPM0 | **DAPR** (A/D reference / start) |
+| `0xE8` | HIFLG | **P4** (the relay port) |
+| `0xF8` | (F8) | **P5** |
+| `0xB1` | IEN1 | SYSCON |
+| `0xC0` | FIFLG | IRCON |
+| bit `0xAE` | EC | **WDT** (IEN0.6) |
+| bit `0xBE` | PC | **SWDT** (IEN1.6) |
+
+Bit-level maps for P4, P5, ADCON, IEN0, IEN1, IRCON, T2CON and PSW were rewritten too.
+Registers that do not exist on the C515 are now named `rsv_xx` so they cannot mislead again.
+
+A second script `~/ghidra_scripts/DgAnnotate.java` renamed 43 functions and added 26 plate
+comments. `DumpListing.java` writes the whole listing to `/tmp/dg_listing.txt`.
+
+---
+
+## 2. Hardware map
+
+**CPU** Siemens C515, 8051 core, external bus in use.
+Timer 0 in mode 2, reload `0x05` → a tick every 251 machine cycles; ISR at `0x0138`
+(reached by the `LJMP` at the Timer 0 vector `0x000B`).
+
+### Ports
+
+| Pin | Direction | Function |
+|---|---|---|
+| `P1.0` | in | digital input, debounced (`Input_Debounce_P1_0` → flag `0x24`); gates `Heater_Regulate` |
+| `P1.1` | in | digital input, debounced (`Input_Debounce_P1_1` → `IRAM[0x46]`); gates `Auto_EvaluateSchedule` |
+| `P1.2` | in | digital input, edge-toggled (`Input_Edge_P1_2` → flag `0x23`); XORed into the **light** output |
+| `P1.3` | in | **I²C SDA read-back** |
+| `P1.4`, `P1.6` | out | **I²C SCL** (two lines, driven identically, inverting drivers) |
+| `P1.5`, `P1.7` | out | **I²C SDA** (two lines, driven identically, inverting drivers) |
+| `P3.0` | in | **loopback input** — sampled against `P3.1` to enter the factory relay test |
+| `P3.1` | out | toggled every control pass; strap it to `P3.0` to enter the factory test |
+| `P3.4` | in | **Normal / Service selection** — LOW = service mode (confirmed, §13) |
+| `P3.5` | out | strobe, pulsed inside the Timer 0 ISR region |
+| `P4.0–P4.7` | out | **the eight relay outputs**, active low |
+| `P5.4` | out | toggled once per main-loop pass — external monoflop / safety-relay retrigger |
+| `P5.5` | in/out | **second I²C bus: SDA** (24Cxx EEPROM) |
+| `P5.6` | out | **second I²C bus: SCL** |
+| `AN0` | in | **NTC cabin temperature sensor** |
+
+The doubled SCL/SDA pairs match the two panel connections (`Anzeige 1` / `Anzeige 2`)
+on the terminal strip — two panel buses driven in parallel, sharing the `P1.3` return line.
+
+### Memory blocks
+
+The 8051 loader only creates CODE, the register banks, INTMEM, SFR and BITS; XDATA is
+board-specific so it is left to the analyst. It has now been added, so the program has ten
+blocks:
+
+| block | space | range | |
+|---|---|---|---|
+| `CODE` | CODE | `0000`–`7FFF` | 32 KiB EPROM |
+| `REG_BANK_1`…`4` | INTMEM | `00`–`1F` | only bank 0 is ever selected |
+| `INTMEM` | INTMEM | `20`–`FF` | bit-addressable area, variables, stack from `7D` |
+| **`XDATA`** | **EXTMEM** | **`0000`–`07FF`** | **the 2 KiB TimeKeeper NVRAM** |
+| `SFR` | SFR | `80`–`FF` | corrected to the C515 map (§1) |
+| `BITS` / `SFR-BITS` | BITS | `00`–`7F` / `80`–`FF` | |
+
+`XDATA` is uninitialised, read/write, **volatile**, and sized to 2 KiB because that is what the
+part provides and all the firmware ever addresses.
+
+### External memory
+
+There are **three** distinct memories, on three distinct interfaces:
+
+| Device | Interface | Holds |
+|---|---|---|
+| M48T02-class TimeKeeper NVRAM, 2 KiB | external bus, `MOVX` | working RAM, user settings, real-time clock |
+| 24Cxx EEPROM at I²C `0x50` | bit-banged on `P5.5`/`P5.6` | four service parameters (§13) |
+| panel SAA1064 + PCF8574s | bit-banged on `P1.3`–`P1.7` | display, LEDs, keys |
+
+
+XDATA `0x0000–0x07FF` is a **2 KiB battery-backed TimeKeeper NVRAM, M48T02 class** —
+the *"Eprom Time Keeper"* on the wiring diagram. It holds both the working variables and the
+persisted settings, and its top eight bytes are the real-time clock. This is why programmed
+times survive a power cut (manual: "mindestens 3 Monate").
+
+| XDATA | Meaning |
+|---|---|
+| `0x0000` | relay shadow image, 1 = off |
+| `0x0006` | config: non-zero selects hysteresis mode for `P4.4` |
+| `0x0009` | complement of the relay shadow |
+| `0x000A` | signed temperature calibration trim, 0.1 °C |
+| `0x000B` | `Dead_SkippedServiceParam` — allocated, never accessed (§18) |
+| `0x000C:0D` / `0x000E:0F` | `Light_TimerA` / `Light_TimerB` — the automatic light timeout |
+| `0x0010` | `Prog_EditIndex`, the programme being edited, 1…4 |
+| `0x0011` | `Prog_EditStep` — 1 = on-time, 0 = off-time, 2 = fragrance |
+| `0x0012:0013` | setpoint edit buffer |
+| `0x0014:0015` | clock edit buffer |
+| `0x0016:0017` | `Fragrance_Amount`, the working copy, default 50 |
+| `0x0018:0019` | `Prog_TimeFloor` — the overlap guard, see below |
+| `0x001A:001B` | fragrance-amount edit buffer |
+| `0x001C–0x001F` | the four display digits (segment-coded) |
+| `0x0020–0x0022` | the three LED bytes |
+| `0x0020` / `0x0021` / `0x0022` | the three LED bytes, for slaves `0x22` / `0x21` / `0x23` |
+| `0x0023:24` / `0x002B:2C` | loopback low / high sample counters |
+| `0x0025:26` | `RunMode` — 1 selects the factory relay test |
+| `0x0027:28` | `FactoryTest_Step` |
+| `0x002D:2E` | ADC accumulator, `0x002F` sample counter |
+| `0x0030:31` | linearised temperature before trim |
+| `0x0029:2A` / `0x0032:33` | `Dead_*` — allocated, never accessed (§18) |
+| `0x0034…37` | `WriteOnly_TempPrevAsLong` — written once per measurement, never read |
+| `0x0790` | 1 = automatic mode active |
+| `0x07A0 + 5n` | programme *n* (n = 0…3): on-time hi/lo, off-time hi/lo, fragrance flag |
+| `0x07C0:C1` | fragrance dose, default 50 |
+| `0x07F0:F1` | **temperature setpoint, 0.1 °C, default `0x01E0` = 48.0 °C** |
+| `0x07F8` | RTC control: bit 7 WRITE, bit 6 READ |
+| `0x07F9` | seconds (bit 7 = ST) |
+| `0x07FA–0x07FF` | minutes, hours, day, date, month, year (BCD) |
+
+---
+
+## 3. The control panel is a plain I²C bus
+
+This is the important finding for your goal. `P1.4–P1.7` bit-bang standard I²C
+(`I2C_Start_SendAddr` `0x183E`, `I2C_WriteByte_GetAck` `0x17F4`, `I2C_ReadByte` `0x17A1`,
+`I2C_Stop` `0x1857`). Four ordinary slaves hang off it:
+
+| Slave | Device | Use |
+|---|---|---|
+| `0x38` | **SAA1064** | 4-digit LED display. Written as `0x00, 0x47, d0, d1, d2, d3`. Control `0x47` = dynamic 4-digit mode, both digit pairs on, 12 mA segment current. |
+| `0x20` | **PCF8574** | written `0xFF`, then read → **8 key inputs** |
+| `0x21` | **PCF8574** | written `~XDATA[0x21]` (LEDs), read → **2 more key inputs** (mask `0x03`) |
+| `0x22` | **PCF8574** | written `~XDATA[0x20]` → LEDs |
+| `0x23` | **PCF8574** | written `~XDATA[0x22]` → LEDs |
+
+Everything is active low, both LEDs and keys.
+
+`Panel_ReadKeys_PCF8574` (`0x15B8`) accepts a key value only after two identical scans and
+only if nothing NACKed, and counts how long a key is held in `IRAM[0x5B:0x5C]` — that is the
+"tap versus hold" distinction the manual describes. It leaves:
+
+* `IRAM[0x3A]` = the 8 key bits from slave `0x20`
+* `IRAM[0x39]` = the 2 key bits from slave `0x21`, **plus bit 7 set on the scan where the key
+  state changed**
+
+so the rest of the firmware tests `IRAM[0x39] == 0x80` for "just pressed" and
+`IRAM[0x39] == 0x00` for "still held". **All ten keys are identified in [§10](#10-keys--all-ten-confirmed).**
+
+---
+
+## 4. Relay outputs and the safety scheme
+
+`Outputs_UpdateP4` (`0x1E48`) is the only place `P4` is written, and it is worth understanding
+before you interfere with anything. Each output is held as a **pair of complementary bits** in
+bit-addressable IRAM, and the pin is driven low (relay on) **only** when `on == 1 && off == 0`.
+
+`P4` is a 5 V logic port and drives nothing directly. The chain is
+
+```
+P4.x  ->  inverting driver (P4 is active low)  ->  relay coil K10x on the base board
+      ->  fuse F10x  ->  terminal X10x  ->  the 230 V load
+```
+
+with `K101 Dampf / F101 / X101`, `K102 Abluft / F102 / X102`, `K103 Zuluft / F103 3.15 AT / X103`,
+`K104 Licht / F104 / X104`, `K105 Extern / F105 / X105`. The fragrance pump runs on 24 V~ and
+the cabin light on 12 V via its own transformer, so those terminals are low voltage; the three
+heater phases are switched further downstream in the power module (art. no. 136053).
+
+| Pin | on-flag | off-flag | Driven by | Drives |
+|---|---|---|---|---|
+| `P4.0` | `0x0E` | `0x28` | `Out_P4_0_FragrancePump` | fragrance dosing pump (24 V~) |
+| `P4.1` | `0x21` | `0x10` | never set | unused |
+| `P4.2` | `0x00` | `0x19` | `Out_P4_2_FromFlag0b` | K103 Zuluft or K105 Extern |
+| `P4.3` | `0x27` | `0x18` | `Out_P4_3_Light` | K104, cabin light |
+| `P4.4` | `0x04` | `0x1E` | `Heater_Regulate` | water solenoid / steam enable |
+| `P4.5` | `0x22` | `0x11` | `Out_P4_5_FromFlag02` | **K102 Abluft** (confirmed, §10) |
+| `P4.6` | `0x25` | `0x14` | `Out_P4_6_SteamEnable` | steam master enable |
+| `P4.7` | `0x06` | `0x20` | `Heater_Regulate` | **K101, heating contactor** |
+
+Any single corrupted RAM bit breaks the pair and forces the pin high, i.e. the relay off.
+On top of that, `Watchdog_ServiceAndCheck` (`0x019A`) runs once per main-loop pass and, before
+it refreshes the watchdog, verifies:
+
+1. all eight flag pairs are still complementary;
+2. `XDATA[0x0000] == ~XDATA[0x0009]` (shadow image and its inverse);
+3. `XDATA[0x0000] == P4` read back from the port — the pins really are where the software
+   thinks they are.
+
+On any mismatch it spins at `0x0210` writing `P4 = 0xFF` (everything off) and stops refreshing
+the watchdog, so the C515 resets. It also toggles `P5.4` every pass, which is almost certainly
+retriggering an external monoflop in series with the relay supply.
+
+This is textbook IEC 60730 Class B design for an appliance that boils water. **Do not defeat it.**
+
+---
+
+## 5. What is *not* yet confirmed
+
+I could not settle these from the firmware alone:
+
+* **What `P4.2` drives.** `P4.5` is settled — the Abluft key toggles flag `0x02`, which is
+  `P4.5`, so `P4.5` = **K102 Abluft** (§10). That leaves `P4.2`, driven from flag `0x0B`,
+  as either **K103 Zuluft** or **K105 Extern**. Flag `0x0B` has no key of its own in the
+  normal UI, which fits Zuluft — the manual lists it as automatic, not a panel function —
+  but it is not proven.
+
+  Resolve it on the **low-voltage side**, never at X103/X105: logic probe on the C515 `P4.2`
+  pin or the relay coil. `P4` is active low, so the pin that goes **low** is the one.
+
+* The exact role of `P1.0` and `P1.1`. Best reading: `P1.1` is the external steam contact
+  (coin-op / *Münzautomat*) since it gates `Auto_EvaluateSchedule`, and `P1.0` is part of the
+  water-level or safety chain since it gates `Heater_Regulate`. `P1.2` is confirmed as the
+  external light switch, and `P3.4`, `P3.0` and `P3.1` are now settled (§11, §12).
+* `FUN_1964` (`0x1964`) walks a 10-step sequence energising one relay at a time, gated by
+  patterns on `P1.0–P1.2`. It reads like a factory relay test but I have not proven it.
+
+---
+
+## 6. Temperature path and setpoint
+
+`Temp_AcquireAndLinearise` (`0x23E6`), ADC channel AN0, `DAPR = 0x06` (measurement window
+compressed onto the upper ⁵⁄₈ of V<sub>AREF</sub>, which is where the NTC divider sits).
+
+It sums 40 samples of `ADDAT`, then `v = sum / 10` (four times the mean) and applies a
+four-segment piecewise-linear NTC curve, all in 0.1 °C:
+
+| range of *v* | temperature |
+|---|---|
+| ≤ 590 | `0.7·v − 82` |
+| 591 – 700 | `0.8·v − 139` |
+| 701 – 825 | `1.05·v − 315` |
+| ≥ 826 | `1.4·v − 603` |
+
+The result is quantised to 0.5 °C and then **inverted**: `XDATA[0x30:31] = 700 − t`, so a higher
+ADC reading means a lower temperature. Finally the signed trim `XDATA[0x0A]` is added.
+
+Plausibility window **1 … 700** (0.1 … 70.0 °C). Outside it the reading becomes `0xFFFF` and
+error code `IRAM[0x45] = 5` → display **F:05**. That corresponds to roughly ADC < 29 or > 232,
+i.e. sensor open, shorted, or the wrong NTC type — matching the manual exactly.
+
+`Heater_Regulate` (`0x1C2D`) is a time-proportional PI loop: period 400 main-loop passes,
+integral term stepped ±1 per period and clamped to 0…50, on-time `= 8 × (setpoint + integral −
+actual)`. `P4.7` is additionally blocked unless `actual < setpoint + 5.0 °C`.
+
+### The setpoint limits
+
+Edit buffer `XDATA[0x0012:0x0013]`, adjusted in **0.5 °C steps**, clamped at `0x0D16` / `0x0D2C`:
+
+```
+CODE:0d16  CLR CY
+CODE:0d17  MOV DPTR,#0x13
+CODE:0d1a  MOVX A,@DPTR
+CODE:0d1b  SUBB A,#0x26      ; 0x0226 = 550 = 55.0 C
+CODE:0d1d  MOV DPTR,#0x12
+CODE:0d20  MOVX A,@DPTR
+CODE:0d21  SUBB A,#0x02
+CODE:0d23  JC   0x0d2c
+CODE:0d25  MOV A,#0x02       ; clamp to
+CODE:0d27  MOVX @DPTR,A
+CODE:0d28  INC DPTR
+CODE:0d29  MOV A,#0x26       ; 55.0 C
+CODE:0d2b  MOVX @DPTR,A
+CODE:0d2c  ...               ; lower clamp to 0x0064 = 100 = 10.0 C
+```
+
+So the **firmware already allows 10.0 – 55.0 °C**, even though the manual documents 50 °C as
+the maximum. You very likely do not need a firmware patch to get a higher setpoint — you just
+need to be able to drive the keys. (If you ever do want to change it, the four immediates at
+`0x0D1B`, `0x0D21`, `0x0D25`, `0x0D29` are the only places to touch.)
+
+### Error codes
+
+| Display | Set at | Meaning |
+|---|---|---|
+| **F:03** | `0x0652` in `Auto_EvaluateSchedule` | automatic mode selected but all four programmes are empty |
+| **F:05** | `0x259D` in `Temp_AcquireAndLinearise` | temperature outside 0.1 … 70.0 °C |
+| **F:06** | `0x012A`, `0x042C` (RTC paths) | NVRAM / clock data lost → `NVRAM_LoadFactoryDefaults` |
+
+---
+
+## 7. Timebase
+
+`Timer0_ISR` (`0x0138`) is the only interrupt in the firmware. Timer 0 runs in mode 2 with
+reload `0x05`, overflowing every 251 machine cycles; the ISR divides by 100 and sets flag `0x1D`.
+
+`Loop_WaitTickAndDivide` (`0x014F`) is the last call in `main`, and it **blocks at `0x0194`
+until that flag appears**. So the entire main loop runs at a fixed one pass per tick. It also
+runs three cascaded dividers:
+
+| flag | divider | period | purpose |
+|---|---|---|---|
+| `0x1B` | ÷4 | ~100 ms | key auto-repeat phase — tap versus press-and-hold |
+| `0x08` | ÷10 | ~1 s | the blink clock; also mirrored on pin **`P3.5`** |
+| `0x1A` | ÷10 | ~10 s | 5 s high / 5 s low — the temperature ↔ clock alternation |
+
+The crystal is **12 MHz**, inferred rather than measured: that makes the tick
+25 100 µs ≈ 25.1 ms, and the `0x1A` half-period exactly 200 ticks ≈ 5 s, which is the
+"im Wechsel von 5 Sekunden" the manual specifies. Everything else follows:
+
+* heater PWM period, 400 passes → **10 s** (a sensible time-proportional cycle for a contactor)
+* temperature recomputed every 41 passes → **≈ 1 s**
+* watchdog refresh and the `P5.4` monoflop toggle → every **25 ms**
+
+## 8. Display
+
+Four digits in `XDATA[0x1C…0x1F]`, written straight to the SAA1064. `XDATA[0x1C]` is the
+leftmost. Bit 7 is the decimal point; on digits 0 and 1 the two DPs together form the colon.
+
+**`SevenSegFont` at `CODE:0x1745`**, 16 entries, `bit0 = a … bit6 = g`:
+
+```
+3F 06 5B 4F 66 6D 7D 07 7F 6F   '0'..'9'
+77 7C 39 5E 79 71               'A' 'b' 'C' 'd' 'E' 'F'
+```
+
+Glyphs built inline elsewhere: `0x40` = `-`, `0x63` = **degree sign**, `0x73` = `P`,
+`0x06` = `I`, `0x3E` = `U`, `0xC0` = `-` with DP.
+
+`Panel_Update` (`0x1658`) switches on the screen number `IRAM[0x5D]`:
+
+| # | renderer | shows |
+|---|---|---|
+| 0 | `Disp_ShowDashes` | `-- --` |
+| 1 / 2 | `Disp_RenderClock_HHMM` | clock; **2** blinks the colon |
+| 3 / 4 | `Disp_RenderTemperature` | `NN.N°`; **4** blinks (setpoint edit) |
+| 5 | `Disp_RenderNibbles`, then digit0 = `-`, digit1 = `F` | **the `F:xx` fault display**, blanked on the other half of the blink |
+| 6 | `Disp_RenderNibbles` | |
+| 7 | `Disp_RenderNibbles`, digit0 = `U` | |
+| 8 | `Disp_Render4Digit` | 4-digit decimal with colon |
+| 9 | literal `00 73 00 06` | `P … I` — programme runs **with** fragrance |
+| 10 | literal `00 73 00 3F` | `P … 0` — programme runs **without** fragrance |
+| 11 | `Disp_Render4Digit_BlankLeading` | blinking |
+
+Screens 9 and 10 are exactly the `I` / `0` the manual describes in §13.4.6.
+
+`Disp_RenderTemperature` divides by 100 then 10, sets the DP on digit 1 and hard-codes the
+degree sign in digit 3 — so 48.0 °C reads `48.0°`. `Disp_RenderNibbles` renders the value as
+four nibbles, which is how the error code from `IRAM[0x45]` becomes `F:03` / `F:05` / `F:06`.
+
+Colon blinking is done at `0x172C`: if flag `0x2A` is set, bit 7 is stripped from digits 0
+and 1. The blinking screens load `0x2A` from the ~1 Hz flag `0x08`.
+
+## 9. Panel LEDs
+
+`Panel_PackLeds` (`0x1501`) builds three bytes, all **inverted on the way out** — LEDs are
+active low.
+
+### The programme indicators are a 4 × 3 matrix
+
+Columns 1–4 are the four steam programmes; the three rows are **steam ON time**,
+**steam OFF time** and **fragrance**.
+
+| | prog 1 | prog 2 | prog 3 | prog 4 |
+|---|---|---|---|---|
+| **row 1** — ON time | `0x20`.0 | `0x20`.1 | `0x20`.2 | `0x20`.3 |
+| **row 2** — OFF time | `0x20`.4 | `0x20`.5 | `0x20`.6 | `0x20`.7 |
+| **row 3** — fragrance | `0x21`.4 | `0x21`.5 | `0x21`.6 | `0x21`.7 |
+
+Both bytes come from `LedBitTable` at `CODE:0x1755`, a 1-of-N decoder
+(`00 01 02 04 08 10 20 40 80 FF`):
+
+* `XDATA[0x20] = LedBitTable[IRAM[0x47]]` — index 1–4 selects row 1, **index 5–8 selects
+  row 2**
+* `XDATA[0x21] = (LedBitTable[IRAM[0x48]] & 0x0F) << 4` — index 1–4 selects row 3
+* index 9 → `0xFF`, used by the service menu to light everything
+
+The proof that rows 1 and 2 share `XDATA[0x20]` is the `ADD A,#0x4` at **`0x1076`** in
+`Prog_DriveMatrixAndDispatch`: the OFF-time step adds 4 to the programme number before the
+table lookup, moving the indicator into the upper nibble.
+
+`Prog_DriveMatrixAndDispatch` (`0x101D`) selects the row from `XDATA[0x0011]`:
+
+| step | parameter | index | row | handler |
+|---|---|---|---|---|
+| 1 | ON time | `prog` | 1 | `Prog_EditOnTime`, then sets step 0 |
+| 0 | OFF time | `prog + 4` | 2 | `Prog_EditOffTime` |
+| 2 | fragrance | `prog` (into `0x48`) | 3 | `Prog_EditFragrance`, then next programme, step 1 |
+
+At `0x10A6` both indices are cleared on alternate halves of the ~1 Hz flag `0x08`, so the
+selected LED **blinks** — the manual's "obere LED … blinkt", then middle, then bottom.
+
+**`XDATA[0x0018:0019]` = `Prog_TimeFloor`** is the running lower bound that makes overlapping
+programmes impossible. One value is carried through the whole programming walk:
+
+| step | what happens to the floor |
+|---|---|
+| `Key_Automatik_EnterProgramming` (`0x09C1`) | floor = 0 |
+| `Prog_EditOnTime`, on `#` (`0x0D74`) | floor = the ON time just confirmed |
+| `Prog_EditOffTime`, every pass (`0x0F80`) | OFF time clamped **up** to the floor |
+| `Prog_EditFragrance`, on `#` (`0x0FDB`) | floor = this programme's OFF time, then next programme |
+| `Prog_EditOnTime`, every pass (`0x0E4E`) | ON time clamped **up** to the floor |
+
+So an OFF time can never precede its own ON time, and a programme can never start before the
+previous one ends. Both editors additionally snap the value to the floor once it reaches
+`0x05A0` = 1440 minutes, so times cannot wrap past midnight.
+
+This is the mechanism behind two statements in the manual: "die Ausschaltzeit des jeweils
+vorangegangenen Dampfprogramms [erscheint] als Einschaltzeit des nächsten Dampfprogramms", and
+"ein Überschneiden von zwei aufeinanderfolgenden Dampfprogrammen ist ausgeschlossen" — including
+§13.4.7's promise that it still holds when a time is changed after the fact, because the clamp
+runs on every pass of the editor rather than only on confirmation.
+
+While a programme is actually *running*, `Panel_BuildIndicatorFlags` (`0x09D3`) instead puts
+the active programme number into `IRAM[0x47]` (row 1) and, if that programme uses fragrance,
+into `IRAM[0x48]` (row 3).
+
+### The function LEDs
+
+| bit | LED |
+|---|---|
+| `XDATA[0x21]`.3 | Hand / manual |
+| `XDATA[0x21]`.2 | Automatik |
+| `XDATA[0x21]`.1:0 | **forced to 0 — these are the two key inputs** |
+| `XDATA[0x22]`.0 / .1 | flags `0x07` / `0x0F` |
+| `XDATA[0x22]`.2 | Licht |
+| `XDATA[0x22]`.3 | Duft |
+| `XDATA[0x22]`.5 / .6 | flags `0x1F` / `0x0C` |
+
+## 10. Keys — all ten confirmed
+
+Eight keys on slave `0x20` (→ `IRAM[0x3A]`) and two on slave `0x21` (→ `IRAM[0x39]`).
+`IRAM[0x39]` bit 7 marks the scan on which the state **changed**, so the firmware tests
+`0x39 == 0x80` for "just pressed" and `0x39 == 0x00` for "still held".
+
+| slave | bit | key | evidence in the code |
+|---|---|---|---|
+| `0x20` | 0 `0x01` | **Temperatur** | `0x096F` table → `0x0996 Setpoint_BeginEdit` |
+| `0x20` | 1 `0x02` | **Uhrzeit** | `0x096F` table → clock set; `0x0AD5` calls the RTC |
+| `0x20` | 2 `0x04` | **↑ (left position) = increase** | `Setpoint_Edit` maps it to **+5**; `Clock_Edit` maps it to **hours** |
+| `0x20` | 3 `0x08` | **↓ (right position) = decrease** | `Setpoint_Edit` maps it to **−5**; `Clock_Edit` maps it to **minutes** |
+| `0x20` | 4 `0x10` | **Licht** | `0x0785`: `CJNE A,#0x10` then `CPL` flag `0x0A` at `0x078D` |
+| `0x20` | 5 `0x20` | **Duft** | `0x0792`; and `0x1008` toggles the programme's fragrance byte |
+| `0x20` | 6 `0x40` | **Abluft** | `0x06A3`: `CJNE A,#0x40` then toggles flag `0x02` → `P4.5` |
+| `0x20` | 7 `0x80` | **Raute `#`** | the confirm entry in every editor table; advances `IRAM[0x2B]` |
+| `0x21` | 0 `0x01` | **Automatik** | `0x096F` table → `0x09B2`, enters programming mode |
+| `0x21` | 1 `0x02` | **Hand** | `0x067A`: `CJNE A,#0x82` (edge \| bit 1) then toggles flag `0x05` |
+
+The arrow direction is confirmed twice over and matches the manual: "mittels **linker**
+Pfeil-Taste eine **höhere** … mittels **rechter** Pfeil-Taste eine **niedrigere**".
+
+Holding **Temperatur** or **Uhrzeit** makes its own LED blink from flag `0x1B` —
+"LED über dieser Taste beginnt zu blinken" of §13.3.1 / §13.3.2.
+
+**Service combination:** key code `0x8C` (`#` together with both arrows) held for about
+80 scans reaches `0x22D1`, which clears `XDATA[0x05]`, `XDATA[0x06]` and **`XDATA[0x0A]`, the
+temperature calibration trim**, and sets `XDATA[0x08] = 0x0F`. Worth knowing before you press
+things at random.
+
+## 11. Service mode and the EEPROM
+
+**`P3.4` pulled LOW selects service mode.** `Ui_Dispatch` (`0x11F0`) opens with
+`JNB 0x17, …`: when the debounced `P3.4` flag is set, the entire normal UI is replaced by
+`Service_MenuStateMachine`. The same flag gates `Out_DirectFromFlags`, which drives every
+relay straight from its key flag. This is the `Normal` / `Service` selection on the panel
+cable (wire 13, green, labelled *Service* on the wiring diagram) — previously a guess, now
+confirmed from the code.
+
+A **24Cxx EEPROM at I²C address `0x50`** hangs off a second, completely separate bit-banged
+bus on `P5.5` (SDA) / `P5.6` (SCL). Unlike the panel bus these pins are driven directly, not
+through inverting buffers. `Eep_LoadServiceParams` (`0x20DA`) reads four bytes at start-up:
+
+| EEPROM | → XDATA | range | meaning |
+|---|---|---|---|
+| 1 | `0x08` | 0 … 30 | fragrance-pump dose time (`FragrancePump_DoseTimer`, drives `P4.0`) |
+| 2 | `0x05` | 0 / 1 | enables the `#` key to toggle **`P4.2`** from the normal display |
+| 3 | `0x06` | 0 / 1 | enables hysteresis mode for **`P4.4`** in `Heater_Regulate` |
+| 4 | `0x0A` | −100 … +100 | **temperature calibration trim, ±10.0 °C in 0.5 °C steps** |
+
+The service-menu index `IRAM[0x2B]` doubles as the EEPROM word address, so pressing `#` in
+item *n* writes that byte to EEPROM address *n*. Items 1–3 use the generic ±1 editor
+`Service_EditByteParam`; item 4 is `Service_EditTempTrim`, which shows the **live measured
+temperature** on screen 4 while you adjust — i.e. it is designed to be trimmed against a
+reference thermometer.
+
+That also answers what `P4.2` is *for*: an output enabled by a service option and operated
+with the `#` key. Which physical relay it is (K103 Zuluft or K105 Extern) is still the one
+open measurement.
+
+## 12. The factory relay test
+
+`MAYBE_ControlLoop` calls `Toggle_P3_1` (`0x1DCF`, literally `CPL P3.1`) every pass, then
+`TestMode_LoopbackDetect` (`0x18EE`) samples `P3.0`. If `P3.0` follows `P3.1` — the two pins
+strapped together on a test connector — matching high and low counters both reach 4 and
+`XDATA[0x25:0x26]` is set to 1. `MAYBE_ControlLoop` then routes to `0x1964` **instead of** the
+normal control chain, which steps through the relays one at a time.
+
+So the sequence at `0x1964` is a production test that cannot be reached accidentally; it
+needs a `P3.1 → P3.0` loopback. Earlier marked unverified — now settled.
+
+## 13. How to add the external interface
+
+Three routes, in increasing order of effort.
+
+### 13a. Steam and light: use the terminals that already exist
+
+The manual (§12.6) documents potential-free inputs for **Dampf Ein/Aus** (the coin-op input)
+and **Licht Ein/Aus** on the main terminal strip. The firmware confirms them: `P1.2` XORs into
+the light output exactly like a two-way switch, and `P1.1` gates the steam scheduler.
+
+Two relay or optocoupler outputs on those terminals give you steam and light with **no changes
+to anything**. This is the safe, reversible half of the job. Note the manual's warning:
+*keine Fremdspannung anlegen* — dry contacts only.
+
+That leaves the fan and the temperature.
+
+### 13b. Fan and temperature: injection on the panel keys — recommended
+
+The keys are nothing but contacts pulling PCF8574 inputs low. So you do **not** need to talk
+I²C to press a key: wire an open-drain output (or a small optocoupler / MOSFET) **in parallel
+with each key contact** you care about, on slave `0x20` bits 0–7 and slave `0x21` bits 0–1.
+An ESP32 or similar then "presses" the fan key directly, and drives the temperature by the same
+sequence a person would — hold the temperature key, step with the arrows, confirm with `#`.
+
+At the same time, put the ESP32's I²C pins on the bus **as a listener only** and decode the
+writes to `0x38`: that gives you the live display (temperature, clock, `F:xx`) and, from the
+writes to `0x21`/`0x22`/`0x23`, every panel LED — so you know whether steam, light, fan,
+fragrance and automatic mode are currently on. That closes the loop: step the setpoint, read
+the display back, stop when it matches.
+
+Because the C515 is the only master, this arrangement never contends for the bus.
+
+Note the second panel connector (`Anzeige 2` on the terminal strip, and the duplicated SCL/SDA
+pairs in the firmware): you can most likely hang the add-on there instead of splicing into the
+existing panel cable. Verify with a meter before relying on it.
+
+### 13c. Full panel emulation
+
+Replace the panel entirely and have your own board answer as `0x20`–`0x23` and `0x38`. Cleanest
+result, but you become responsible for every key and LED, and you lose the original panel.
+Only worth it if you want to redesign the user interface as well.
+
+### What I would *not* do
+
+Patch the firmware to add a serial interface. The UART pins (`P3.0`/`P3.1`) are already used as
+GPIO, there is free code space but no free I/O, you would need an EPROM programmer, and — most
+importantly — every output passes through the redundant-flag scheme and the watchdog check in
+§4. Any new code path that writes `P4` outside `Outputs_UpdateP4` will trip the safety check
+and reset the CPU. Key injection sidesteps all of this and keeps the original safety behaviour
+completely intact.
+
+---
+
+## 14. Remaining gaps
+
+Static analysis has taken this about as far as it goes. What is left needs the bench:
+
+1. **Which physical relay `P4.2` is** — K103 Zuluft or K105 Extern. Logic probe on the MCU
+   pin or the relay coil; the firmware only tells us it is an optional, `#`-key-operated
+   output (§11).
+2. **`P1.0` and `P1.1`** — almost certainly the safety/level chain and the external steam
+   contact respectively, from what they gate, but the terminal they land on is not derivable
+   from the code.
+3. The unreferenced table at `CODE:0x175F` (§8) — no `MOV DPTR,#imm` points at it.
+
+None of these block the interface work in §13.
+
+## 15. Function index
+
+All 103 functions in the ROM are named; nothing is left as `FUN_*`.
+
+**Start-up and timebase**
+
+`0x25B2` _RESET · `0x0223` main · `0x000E` Timer0_Init · `0x0138` Timer0_ISR · `0x014F` Loop_WaitTickAndDivide · `0x0027` NVRAM_ValidateAll · `0x0100` RTC_CheckValid_SetF06 · `0x019A` Watchdog_ServiceAndCheck · `0x23D7` ADC_Init
+
+**Control loop and outputs**
+
+`0x1DD2` ControlLoop · `0x1FE8` Panel_And_Outputs_Update · `0x1C2D` Heater_Regulate · `0x1E48` Outputs_UpdateP4 · `0x1E01` Outputs_AllOff · `0x1BAB` Out_P4_6_SteamEnable · `0x1BDB` Out_P4_5_Abluft · `0x1BE8` Out_P4_3_Light · `0x1BFA` Out_P4_0_FragrancePump · `0x1C20` Out_P4_2_OptionRelay · `0x1D6A` Out_DirectFromFlags · `0x0590` Auto_EvaluateSchedule · `0x089B` FragrancePump_DoseTimer · `0x092A` Option_HashKeyTogglesP4_2
+
+**Temperature**
+
+`0x23E6` Temp_AcquireAndLinearise
+
+**Clock and NVRAM**
+
+`0x03B1` RTC_GetMinutesSinceMidnight · `0x043D` RTC_SetTimeOfDay · `0x10CE` NVRAM_LoadFactoryDefaults
+
+**Panel bus (I²C on P1)**
+
+`0x0003` I2C_SetSCL · `0x1799` I2C_SetSDA · `0x178F` I2C_BitDelay · `0x17A1` I2C_ReadByte · `0x17E2` I2C_WriteBit · `0x17F4` I2C_WriteByte_GetAck · `0x183E` I2C_Start_SendAddr · `0x1857` I2C_Stop · `0x15B8` Panel_ReadKeys_PCF8574 · `0x14CC` Panel_WriteDisplay_SAA1064 · `0x156F` Panel_WriteLeds_PCF8574 · `0x1501` Panel_PackLeds · `0x1658` Panel_Update · `0x09D3` Panel_BuildIndicatorFlags
+
+**Display renderers**
+
+`0x125D` Disp_ShowDashes · `0x126C` Disp_RenderClock_HHMM · `0x12F6` Disp_RenderTemperature · `0x1358` Disp_RenderNibbles · `0x13C3` Disp_Render4Digit · `0x1449` Disp_Render4Digit_BlankLeading
+
+**User interface**
+
+`0x11F0` Ui_Dispatch · `0x0946` Key_TopLevelMenu · `0x04EE` Key_FastRepeatTick · `0x0515` Key_Automatik_ShortPress · `0x09B2` Key_Automatik_EnterProgramming · `0x068B` Key_Abluft_AndFanRunOn · `0x0728` Key_Licht_AndLightTimeout · `0x0790` Key_Duft · `0x09CF` Key_Duft_BeginAmountEdit · `0x0996` Setpoint_BeginEdit · `0x0C7A` Setpoint_Edit · `0x0B4F` Clock_Edit · `0x0B87` Clock_Save · `0x0B9D` Clock_PlusHour · `0x0BC7` Clock_PlusMinute · `0x0C4C` Clock_WrapAndShow · `0x07B2` Fragrance_AmountEdit · `0x07FC` Fragrance_Plus1 · `0x0821` Fragrance_Minus1 · `0x0844` Fragrance_ClampAndShow · `0x0D54` Prog_EditOnTime · `0x0E83` Prog_EditOffTime · `0x0FB9` Prog_EditFragrance · `0x101D` Prog_DriveMatrixAndDispatch · `0x10B1` Error_DisplayAndAck
+
+**Digital inputs**
+
+`0x18A0` Input_Debounce_P1_0 · `0x186C` Input_Debounce_P1_1 · `0x1887` Input_Debounce_P3_4 · `0x18B9` Input_Edge_P1_2 · `0x18DB` Inputs_SampleAll · `0x1DCF` Toggle_P3_1 · `0x18EE` TestMode_LoopbackDetect · `0x1964` FactoryTest_RelaySequence
+
+**EEPROM bus (I²C on P5) and service menu**
+
+`0x1FEF` Eep_SetSCL · `0x1FFA` Eep_SetSDA · `0x2005` Eep_ReadSDA · `0x2011` Eep_ReadByte · `0x204A` Eep_WriteBit · `0x205C` Eep_WriteByte_GetAck · `0x2093` Eep_Start_SendAddr · `0x20AC` Eep_Stop · `0x20C1` Eep_WriteByteAt · `0x20DA` Eep_LoadServiceParams · `0x2248` Service_MenuStateMachine · `0x217A` Service_EditByteParam · `0x21F4` Service_EditTempTrim · `0x2119` Key_ToggleHelper
+
+**Keil C51 runtime**
+
+`0x263E` Keil_LoadViaGenericPtr · `0x2659` Keil_AddToViaGenericPtr · `0x267D` Keil_Mul16 · `0x2691` Keil_UDiv16 · `0x26E6` Keil_SDiv16 · `0x271C` Keil_Add8To16AtDptr · `0x2732` Keil_Store32Xdata · `0x273E` Keil_SwitchDispatch · `0x2764` Keil_SwitchDispatch16
+
+## 16. Variable map
+
+All global bit flags and IRAM byte variables are named in the database (50 flags, 92 bytes).
+Ghidra had labelled `0x08`–`0x1F` as `BANK1_R0`…`BANK3_R7`, which was misleading: **`RS0`/`RS1`
+are never written anywhere in the ROM**, so only bank 0 is ever selected and `0x08`–`0x1F` are
+ordinary globals.
+
+16-bit quantities are stored **big-endian** (high byte at the lower address). They are now
+**typed** in the database — `short` for counters and values, and a `xdata_ptr` typedef (a
+2-byte pointer whose target space is set to `EXTMEM`) for the eleven NVRAM pointers — so they
+appear under a single name rather than as `_Hi` / `_Lo` pairs. No `_Hi` / `_Lo` labels remain.
+
+### Bit flags — IRAM `0x20`–`0x26`, bit addresses `0x00`–`0x37`
+
+Every relay is a complementary pair; the pin is driven on only when `_On == 1 && _Off == 0`
+(§4).
+
+| bit | name | bit | name |
+|---|---|---|---|
+| `0x0E` / `0x28` | `Req_P4_0_Pump_On` / `_Off` | `0x04` / `0x1E` | `Req_P4_4_On` / `_Off` |
+| `0x21` / `0x10` | `Req_P4_1_Unused_On` / `_Off` | `0x22` / `0x11` | `Req_P4_5_Abluft_On` / `_Off` |
+| `0x00` / `0x19` | `Req_P4_2_Option_On` / `_Off` | `0x25` / `0x14` | `Req_P4_6_Steam_On` / `_Off` |
+| `0x27` / `0x18` | `Req_P4_3_Light_On` / `_Off` | `0x06` / `0x20` | `Req_P4_7_Heater_On` / `_Off` |
+
+What the UI asks for, before `Outputs_UpdateP4` turns it into a pin:
+
+`0x05 SteamDemand` · `0x02 Want_Abluft` · `0x0A Want_Light_Panel` · `0x0B Want_OptionRelay` ·
+`0x12 Want_FragrancePump` · `0x03 Want_Heater_ServiceMode` · `0x13 Want_P4_4_ServiceMode` ·
+`0x1C Prog_FragranceEnabled`
+
+The eight panel LEDs — one per non-arrow key, which is why there are exactly eight:
+
+| bit | LED | set by |
+|---|---|---|
+| `0x01` | `Led_Hand` | `Panel_BuildIndicatorFlags`, when steam runs in manual mode |
+| `0x07` | `Led_Temperatur` | `Setpoint_Edit` — blinks from the 1 Hz flag while editing |
+| `0x09` | `Led_Automatik` | tracks NVRAM `0x0790` |
+| `0x0C` | `Led_Raute` | on while `RauteLedFlashTimer` runs — the "LED leuchtet kurz auf" |
+| `0x0D` | `Led_Duft` | `Key_Duft` |
+| `0x0F` | `Led_Uhrzeit` | `Clock_WrapAndShow` — blinks while editing |
+| `0x1F` | `Led_Abluft` | follows `Want_Abluft` |
+| `0x26` | `Led_Licht` | follows the panel-XOR-wall-switch result |
+
+Inputs: `0x15 In_P3_0_Loopback` · `0x17 In_ServiceModeSelected` ·
+`0x23 In_ExtLightSwitchToggle` · `0x24 In_P1_0_SafetyChain` · `0x2B In_P1_2_EdgeState`
+
+Timebase: `0x1D Tick_25ms` · `0x1B Tick_100ms_RepeatPhase` · `0x08 Tick_1Hz_Blink` ·
+`0x1A Tick_5s_Alternate` · `0x2A Blink_ColonOff`
+
+Control and scratch: `0x2C Heat_HystA` · `0x2D Heat_HystB` · `0x29 DuftScreenActive` ·
+`0x2F ToggleHelper_Result` · `0x30 Scratch_Bool` · `0x31 I2C_SendNackOrBit` ·
+`0x32 Eep_BitValue` · `0x33 Panel_I2C_BitValue`
+
+### IRAM byte variables
+
+| addr | name | addr | name |
+|---|---|---|---|
+| `0x08` | `KeyRepeat_SubCount` | `0x45` | **`ErrorCode`** (3, 5, 6 → `F:xx`) |
+| `0x09` | `AutoKeyHold` (short) | `0x46` | `P1_1_DebounceState` |
+| `0x0B` | `PumpDoseCount` (short) | `0x47` | `LedMatrixIdx_Row1or2` |
+| `0x11` | `Defaults_StepCount` | `0x48` | `LedMatrixIdx_Row3` |
+| `0x12` | `AbluftRunOnA` (short, 3 min) | `0x4D` | **`Setpoint`** (short, 0.1 °C) |
+| `0x14` | `AbluftRunOnB` (short, 10 min) | `0x51` | **`Temperature`** (short, 0.1 °C) |
+| `0x16:17` | `KeysNew_S21/S20` | `0x58` | `UiState` |
+| `0x18:19` | `KeysStable_S21/S20` | `0x5A` | `Panel_I2C_AckBit` |
+| `0x1A:1B` | `KeysPrev_S21/S20` | `0x5B` | `KeyHoldCount` (short) |
+| `0x27` | `Tick_SubCount` | `0x5D` | `ScreenNum` |
+| `0x28`/`0x29`/`0x2A` | `Div_1Hz` / `Div_5s` / `Div_FastRepeat` | `0x5E`…`0x65` | the four input debounce pairs |
+| `0x2E` | `RauteLedFlashTimer` | `0x66` | `Heat_CycleCount` (short, period 400) |
+| `0x2F` | `I2C_ShiftScratch` | `0x68` | `Heat_OnTime` (short) |
+| `0x32` | `I2C_RxByte` | `0x6C` | `Heat_Integral` (short, 0…50) |
+| `0x35:36` | `DispValue` | `0x6E` | `Heat_Error` (short) |
+| `0x39` | **`Keys_S21`** (+ bit 7 = changed) | `0x70` | `Heat_Target` (short) |
+| `0x3A` | **`Keys_S20`** | `0x72`/`0x73` | `ToggleHelper_CountA/B` |
+| | | `0x78` | `Service_MaxValue` |
+
+Thirteen `Ptr_*` variables, all typed `xdata_ptr`, hold pointers into the TimeKeeper NVRAM and are set up at the top of
+whichever routine uses them: `Ptr_Setpoint` (`0x07F0`), `Ptr_Prog` (`0x07A0 + 5n`),
+`Ptr_AutoMode` (`0x0790`), `Ptr_Nvram0791`, `Ptr_FragAmount` (`0x07C0`), and one each for the
+seven RTC registers `Ptr_RtcCtl`, `Ptr_RtcSec`, `Ptr_RtcMin`, `Ptr_RtcHour`, `Ptr_RtcDay`,
+`Ptr_RtcDate`, `Ptr_RtcMonth`, `Ptr_RtcYear`.
+
+`IRAM[0x0D]` is `FragrancePeriod` (short) and `IRAM[0x30]` is `Dead_Iram30` — the latter was
+briefly labelled `Temp_Scratch` on no evidence; neither byte is ever referenced, so it belongs
+with the dead variables in §18.
+
+Note that the same numeric value means different things in different instruction forms:
+`SETB 0x12` is bit `0x12` (which lives in IRAM `0x22`), while `MOV 0x12,#0x1C` is IRAM byte
+`0x12`. Ghidra keeps these in separate `BITS` and `INTMEM` spaces, so the names do not collide.
+
+XDATA variables are named too — 62 symbols in Ghidra's `EXTMEM` space, listed in §2. The
+decompiler resolves `MOV DPTR,#imm` / `MOVX` pairs into `EXTMEM` references, so these names do
+show up in the C output.
+
+## 17. The Keil C51 initialisation table — CODE `0x024E`–`0x03B0`
+
+### How it is reached
+
+`_RESET` at `0x25B2` is the standard Keil `?C_START`:
+
+```
+25B2  MOV  R0,#0x7F        ; clear IDATA 0x7F down to 0x01
+25B4  CLR  A
+25B5  MOV  @R0,A
+25B6  DJNZ R0,0x25B5
+25B8  MOV  SP,#0x7C        ; stack runs from 0x7D upward
+25BB  LJMP 0x25F9
+25F9  MOV  DPTR,#0x024E    ; <- the initialisation table
+25FC  ...                  ; interpreter loop
+25BE  LJMP 0x0223          ; when the table ends: main()
+```
+
+So IDATA is already zeroed before the table runs; the table exists to apply the *declared*
+initial values, which is why most of its records still write zero — Keil emits a record for
+every initialised variable regardless of whether the value happens to be 0.
+
+The table occupies **`0x024E`–`0x03B0`**, 355 bytes, and is terminated by the `0x00` at
+`0x03B0`. `RTC_GetMinutesSinceMidnight` begins immediately after at `0x03B1`. The 8-byte
+bit-mask table `01 02 04 08 10 20 40 80` that the bit records index through `MOVC A,@A+PC`
+sits just above the interpreter at `0x25F1`–`0x25F8`.
+
+### Record format
+
+Each record starts with a control byte. Bits 5:0 are a count; if bit 5 is set the count is
+16-bit and one further byte follows. Bits 7:6 select the record type:
+
+| `ctl & 0xC0` | type | payload | handler |
+|---|---|---|---|
+| `0x00` | IDATA byte fill | 1-byte destination, then *count* data bytes | `0x25C1`, stores with `MOV @R0,A` |
+| `0x80` | PDATA byte fill | as above | `0x25C1`, stores with `MOVX @R0,A` |
+| `0x40` | XDATA block | 2-byte big-endian destination, then *count* data bytes | `0x261B`, `MOVX @DPTR,A` |
+| `0xC0` | bit fill | *count* bit addresses, one byte each | `0x25D3` |
+
+Types `0x00` and `0x80` share the same handler and are told apart by the carry left over from
+the `ADD A,A` at `0x2615`.
+
+Only records of type `0x40` appear with an extended count in this firmware, and only for the
+four-byte blocks; every other record has a count of 1 or 2.
+
+### The bit-record trap
+
+The bit handler computes the byte address as `0x20 + (bitaddr >> 3)` and the mask as
+`masktable[bitaddr & 7]`, then branches on carry at `0x25E5` to choose between
+
+```
+25E7  CPL A ; ANL A,@R0     ; clear the bit
+25EB  ORL A,@R0             ; set the bit
+```
+
+It is tempting to read that carry as coming from the record type, but it does not — it is
+clobbered in between by the `CLR CY` / `RLC A` at `0x25DC`–`0x25DD`, so **the carry is bit 7 of
+the bit address**. Every bit address in this table is below `0x80`, so every `0xC0` record
+*clears* its bit. Reading it the other way round would suggest the firmware lights every LED
+and asserts every relay request at power-on, which it plainly does not.
+
+### Power-on state
+
+Almost every record writes zero. These are the ones that do not:
+
+| variable | value | why it matters |
+|---|---|---|
+| `UiState` (`IRAM[0x58]`) | 1 | start on the normal display |
+| `Nvram_ValidFlag` (`XDATA[0x0007]`) | 1 | assume valid until `NVRAM_ValidateAll` says otherwise |
+| `Prog_EditIndex` (`XDATA[0x0010]`) | 1 | programme 1 |
+| `Prog_EditStep` (`XDATA[0x0011]`) | 1 | the on-time step |
+| `Fragrance_Amount` (`XDATA[0x0016:17]`) | 50 | the documented factory dose |
+| `AbluftRunOnB` (`IRAM[0x14:15]`) | `0x5DC0` = 24000 | starts already expired — 10 min at 25 ms |
+| `Temp_Linearised` (`XDATA[0x0030:31]`) | `0x01E0` = 480 | **the cabin reads 48.0 °C at power-on** |
+
+That last one is deliberate rather than accidental. For the first second, until 40 ADC samples
+have been averaged, the controller believes the cabin sits at exactly 48.0 °C — the same as the
+factory setpoint — so the heater cannot demand anything on the first pass through
+`Heater_Regulate`.
+
+The table is also a complete inventory of the firmware's globals: every variable with static
+storage appears here exactly once. That is how the remaining unnamed variables in §16 were
+found, and how the dead ones in §18 were confirmed to be dead.
+
+In the Ghidra database the region is now defined as a byte array labelled `C51_InitTable`
+rather than left partly disassembled as code, with the format notes above as a plate comment.
+
+### A caveat on pointer types
+
+Ghidra's plain `pointer` resolves into the space the data itself lives in, so a `pointer` at
+`INTMEM:2C` reads as `INTMEM:0000` — wrong, because these variables hold **XDATA** addresses.
+The database therefore uses a `xdata_ptr` typedef with its address-space setting forced to
+`EXTMEM`, and the thirteen `Ptr_*` variables now resolve correctly. Worth knowing before adding
+any further pointer types to this program.
+
+### Applied to memory
+
+The table has also been **executed against the database** (`~/ghidra_scripts/DgApplyInit.java`),
+so IRAM and XDATA now hold the state `main()` is entered with rather than all zeros. The script
+reproduces the interpreter exactly: it first performs `_RESET`'s clear of IDATA `0x01`–`0x7F`,
+then walks the records and applies each IDATA fill, XDATA block and bit clear.
+
+It applied 71 IRAM bytes, 47 XDATA bytes and 30 bit clears, leaving exactly nine non-zero
+locations:
+
+```
+IRAM  0x14 = 0x5D   AbluftRunOnB_Hi        XDATA 0x0011 = 0x01  Prog_EditStep
+IRAM  0x15 = 0xC0   AbluftRunOnB_Lo        XDATA 0x0017 = 0x32  Fragrance_Amount_Lo
+IRAM  0x58 = 0x01   UiState                XDATA 0x0030 = 0x01  Temp_Linearised_Hi
+XDATA 0x0007 = 0x01 Nvram_ValidFlag        XDATA 0x0031 = 0xE0  Temp_Linearised_Lo
+XDATA 0x0010 = 0x01 Prog_EditIndex
+```
+
+Those are precisely the nine the hand decode above predicts, which is a useful independent
+check on both.
+
+**Why this is safe.** Ghidra's decompiler substitutes stored bytes as constants only for memory
+it believes cannot change. Every RAM block here is marked read/write — and `XDATA` is
+additionally volatile — so nothing is folded: `main()` still *reads* `RunMode_Hi` rather than
+seeing a literal `0`, and `Heater_Regulate` still compares `Temperature_Hi` against
+`Setpoint_Hi`. Both were re-decompiled to confirm this after the values were written. If you
+ever add an initialised **read-only** block to this program, expect the opposite behaviour.
+
+Bit flags are not written into Ghidra's separate `BITS` space; they live physically in IRAM
+`0x20`–`0x26`, and those bytes carry the cleared values.
+
+### Full decode
+
+| at | target | name | value |
+|---|---|---|---|
+| `024E` | XDATA `0x0008` | `Opt_PumpDoseTime` | `00` |
+| `0252` | XDATA `0x0005` | `Opt_HashTogglesP4_2` | `00` |
+| `0256` | XDATA `0x0006` | `Opt_P4_4_Hysteresis` | `00` |
+| `025A` | XDATA `0x000B` | `Dead_ServiceParam5` | `00` |
+| `025E` | XDATA `0x000A` | `TempCalTrim` | `00` |
+| `0262` | IRAM `0x46` | `P1_1_DebounceState` | `00` |
+| `0265` | IRAM `0x39…0x3A` | `Keys_S21 / Keys_S20` | `00 00` |
+| `0269` | IRAM `0x5B…0x5C` | `KeyHoldCount` | `00 00` |
+| `026D` | bit `0x17` | `In_ServiceModeSelected` | cleared |
+| `026F` | bit `0x24` | `In_P1_0_SafetyChain` | cleared |
+| `0271` | bit `0x23` | `In_ExtLightSwitchToggle` | cleared |
+| `0273` | bit `0x15` | `In_P3_0_Loopback` | cleared |
+| `0275` | bit `0x16` | `Dead_Bit16` | cleared |
+| `0277` | IRAM `0x51…0x52` | `Temperature` | `00 00` |
+| `027B` | IRAM `0x35…0x36` | `DispValue` | `00 00` |
+| `027F` | IRAM `0x5D` | `ScreenNum` | `00` |
+| `0282` | IRAM `0x47` | `LedMatrixIdx_Row1or2` | `00` |
+| `0285` | IRAM `0x48` | `LedMatrixIdx_Row3` | `00` |
+| `0288` | bit `0x09` | `Led_Automatik` | cleared |
+| `028A` | bit `0x01` | `Led_Hand` | cleared |
+| `028C` | bit `0x07` | `Led_Temperatur` | cleared |
+| `028E` | bit `0x0F` | `Led_Uhrzeit` | cleared |
+| `0290` | bit `0x26` | `Led_Licht` | cleared |
+| `0292` | bit `0x0D` | `Led_Duft` | cleared |
+| `0294` | bit `0x1F` | `Led_Abluft` | cleared |
+| `0296` | bit `0x0C` | `Led_Raute` | cleared |
+| `0298` | bit `0x02` | `Want_Abluft` | cleared |
+| `029A` | bit `0x05` | `SteamDemand` | cleared |
+| `029C` | bit `0x0A` | `Want_Light_Panel` | cleared |
+| `029E` | bit `0x13` | `Want_P4_4_ServiceMode` | cleared |
+| `02A0` | bit `0x03` | `Want_Heater_ServiceMode` | cleared |
+| `02A2` | bit `0x1C` | `Prog_FragranceEnabled` | cleared |
+| `02A4` | bit `0x12` | `Want_FragrancePump` | cleared |
+| `02A6` | bit `0x0B` | `Want_OptionRelay` | cleared |
+| `02A8` | bit `0x08` | `Tick_1Hz_Blink` | cleared |
+| `02AA` | bit `0x1A` | `Tick_5s_Alternate` | cleared |
+| `02AC` | bit `0x1B` | `Tick_100ms_RepeatPhase` | cleared |
+| `02AE` | XDATA `0x0001…0x0004` | `—` | `00 00 00 00` |
+| `02B5` | IRAM `0x45` | `ErrorCode` | `00` |
+| `02B8` | IRAM `0x58` | `UiState` | `01  **= 1**` |
+| `02BB` | XDATA `0x0007` | `Nvram_ValidFlag` | `01  **= 1**` |
+| `02BF` | IRAM `0x2B` | `—` | `00` |
+| `02C2` | IRAM `0x2E` | `RauteLedFlashTimer` | `00` |
+| `02C5` | IRAM `0x4D…0x4E` | `Setpoint` | `00 00` |
+| `02C9` | IRAM `0x30…0x31` | `Temp_Scratch` | `00 00` |
+| `02CD` | IRAM `0x2F` | `I2C_ShiftScratch` | `00` |
+| `02D0` | IRAM `0x32` | `I2C_RxByte` | `00` |
+| `02D3` | IRAM `0x59` | `Dead_Iram59` | `00` |
+| `02D6` | IRAM `0x5A` | `Panel_I2C_AckBit` | `00` |
+| `02D9` | IRAM `0x53` | `Dead_Iram53` | `00` |
+| `02DC` | IRAM `0x28` | `Div_1Hz` | `00` |
+| `02DF` | IRAM `0x29` | `Div_5s` | `00` |
+| `02E2` | IRAM `0x2A` | `Div_FastRepeat` | `00` |
+| `02E5` | XDATA `0x001A…0x001B` | `Fragrance_EditBuf` | `00 00` |
+| `02EA` | XDATA `0x0016…0x0017` | `Fragrance_Amount` | `00 32  **= 50**` |
+| `02EF` | XDATA `0x0014…0x0015` | `Clock_EditBuf` | `00 00` |
+| `02F4` | XDATA `0x0012…0x0013` | `Setpoint_EditBuf` | `00 00` |
+| `02F9` | XDATA `0x0010` | `Prog_EditIndex` | `01  **= 1**` |
+| `02FD` | XDATA `0x0011` | `Prog_EditStep` | `01  **= 1**` |
+| `0301` | XDATA `0x0018…0x0019` | `Prog_TimeFloor` | `00 00` |
+| `0306` | XDATA `0x000C…0x000D` | `Light_TimerA` | `00 00` |
+| `030B` | XDATA `0x000E…0x000F` | `Light_TimerB` | `00 00` |
+| `0310` | IRAM `0x12…0x13` | `AbluftRunOnA` | `00 00` |
+| `0314` | IRAM `0x14…0x15` | `AbluftRunOnB` | `5D C0  **= 24000**` |
+| `0318` | bit `0x29` | `DuftScreenActive` | cleared |
+| `031A` | IRAM `0x09…0x0A` | `AutoKeyHold` | `00 00` |
+| `031E` | IRAM `0x0B…0x0C` | `PumpDoseCount` | `00 00` |
+| `0322` | IRAM `0x0F…0x10` | `—` | `00 00` |
+| `0326` | IRAM `0x11` | `Defaults_StepCount` | `00` |
+| `0329` | IRAM `0x1C…0x1D` | `—` | `00 00` |
+| `032D` | IRAM `0x1E…0x1F` | `—` | `00 00` |
+| `0331` | IRAM `0x16…0x17` | `KeysNew_S21 / KeysNew_S20` | `00 00` |
+| `0335` | IRAM `0x18…0x19` | `KeysStable_S21 / KeysStable_S20` | `00 00` |
+| `0339` | IRAM `0x1A…0x1B` | `KeysPrev_S21 / KeysPrev_S20` | `00 00` |
+| `033D` | IRAM `0x5E` | `P1_1_Prev` | `00` |
+| `0340` | IRAM `0x5F` | `P1_1_Last` | `00` |
+| `0343` | IRAM `0x60` | `P3_4_Prev` | `00` |
+| `0346` | IRAM `0x61` | `P3_4_Last` | `00` |
+| `0349` | IRAM `0x62` | `P1_0_Prev` | `00` |
+| `034C` | IRAM `0x63` | `P1_0_Last` | `00` |
+| `034F` | IRAM `0x64` | `P1_2_Prev` | `00` |
+| `0352` | IRAM `0x65` | `P1_2_Last` | `00` |
+| `0355` | bit `0x2B` | `In_P1_2_EdgeState` | cleared |
+| `0357` | bit `0x2E` | `—` | cleared |
+| `0359` | bit `0x2C` | `Heat_HystA` | cleared |
+| `035B` | bit `0x2D` | `Heat_HystB` | cleared |
+| `035D` | IRAM `0x6E…0x6F` | `Heat_Error` | `00 00` |
+| `0361` | IRAM `0x6C…0x6D` | `Heat_Integral` | `00 00` |
+| `0365` | IRAM `0x70…0x71` | `Heat_Target` | `00 00` |
+| `0369` | XDATA `0x0023…0x0024` | `Loopback_LowCount` | `00 00` |
+| `036E` | XDATA `0x002B…0x002C` | `Loopback_HighCount` | `00 00` |
+| `0373` | XDATA `0x0025…0x0026` | `RunMode` | `00 00` |
+| `0378` | XDATA `0x0027…0x0028` | `FactoryTest_Step` | `00 00` |
+| `037D` | XDATA `0x0029…0x002A` | `Dead_TestCounter` | `00 00` |
+| `0382` | IRAM `0x66…0x67` | `Heat_CycleCount` | `00 00` |
+| `0386` | IRAM `0x68…0x69` | `Heat_OnTime` | `00 00` |
+| `038A` | IRAM `0x6A…0x6B` | `Dead_HeatVar` | `00 00` |
+| `038E` | bit `0x2F` | `ToggleHelper_Result` | cleared |
+| `0390` | IRAM `0x72` | `ToggleHelper_CountA` | `00` |
+| `0393` | IRAM `0x73` | `ToggleHelper_CountB` | `00` |
+| `0396` | XDATA `0x0034…0x0037` | `WriteOnly_TempPrevAsLong` | `00 00 00 00` |
+| `039D` | XDATA `0x0032…0x0033` | `Dead_TempVar` | `00 00` |
+| `03A2` | XDATA `0x002D…0x002E` | `Adc_Accum` | `00 00` |
+| `03A7` | XDATA `0x002F` | `Adc_SampleCount` | `00` |
+| `03AB` | XDATA `0x0030…0x0031` | `Temp_Linearised` | `01 E0  **= 480**` |
+| `03B0` | — | *terminator* | `00` |
+
+## 18. Dead variables
+
+`XDATA[0x000B]`, `[0x0029:2A]` and `[0x0032:33]` are zero-initialised by the C51 startup table
+and then **never read or written again**. I checked this exhaustively rather than by eye:
+
+* none of them appears as a `MOV DPTR,#imm` anywhere in the ROM;
+* tracing DPTR through every one of the 606 `MOVX @DPTR` sites (472 resolve to a literal
+  address, some via `INC DPTR` chains) never lands on them;
+* the other 112 sites load DPTR from one of the thirteen `Ptr_*` register pairs, and **every
+  one of those pairs is loaded with high byte `0x07` without exception** — so they can only
+  ever reach the TimeKeeper page `0x0700`–`0x07FF`.
+
+Keil allocates XDATA in declaration order, so the neighbours say which module each belonged to:
+
+| dead variable | sits between | so it belonged to |
+|---|---|---|
+| `0x000B` | the four EEPROM service parameters `0x05`, `0x06`, `0x08`, `0x0A` | the service-parameter module |
+| `0x0029:2A` | `FactoryTest_Step` and `Loopback_HighCount` | the loopback / factory-test module |
+| `0x0032:33` | `Temp_Linearised` and `Temp_PrevAsLong` | the temperature module |
+
+`0x000B` is the interesting one, and the record order says something sharper than "a fifth
+parameter". The first five records of the init table are, in order:
+
+```
+024E  XDATA[0x08] = 0    Opt_PumpDoseTime
+0252  XDATA[0x05] = 0    Opt_HashTogglesP4_2
+0256  XDATA[0x06] = 0    Opt_P4_4_Hysteresis
+025A  XDATA[0x0B] = 0    <- this one, FOURTH
+025E  XDATA[0x0A] = 0    TempCalTrim
+```
+
+C51 emits one record per initialised variable in declaration order within a module, and these
+five are contiguous, so they are one module declared in that order. The addresses do *not*
+ascend, which is why record order is the better guide to declaration order than the addresses.
+
+`Eep_LoadServiceParams` then reads EEPROM bytes 1–4 into `0x08`, `0x05`, `0x06`, `0x0A` —
+declaration positions 1, 2, 3 and **5**. It skips position 4 and lets EEPROM byte 4 feed
+`TempCalTrim` instead. The service menu likewise offers only four items and never writes
+EEPROM address 5.
+
+So this is not a parameter waiting at EEPROM byte 5; it is a parameter that was **dropped**,
+leaving its declaration behind while the EEPROM layout was compacted around it. If another
+firmware version turns up, compare how many bytes *its* loader reads. The weaker alternative
+is that some unrelated variable of the same module was simply declared between the parameters.
+
+`IRAM[0x30:31]` is dead as well — initialised by the C51 table, never referenced.
+
+One bit flag is dead too: **bit `0x16`** (`IRAM[0x22].6`) is cleared by the init table at
+`0x0275`, alongside the four real input flags, and is never referenced again.
+
+### IRAM `0x53`, `0x59`, `0x6A:6B`
+
+Same story, same method. None of the four appears as a direct operand in any instruction, and
+the only indirect IRAM accesses in the ROM are the `_RESET` clear loop, the init-table fill,
+and the IDATA branch of `Keil_LoadViaGenericPtr` / `Keil_AddToViaGenericPtr` — which is never
+taken, because their only caller (`Service_EditByteParam`) always passes memtype 2 (XDATA).
+The stack starts at `0x7D` and never reaches down here either.
+
+`0x6A:6B` is the informative one. The heater regulator owns six consecutive 16-bit slots, and
+the third is empty:
+
+| | |
+|---|---|
+| `0x66:67` | `Heat_CycleCount` |
+| `0x68` | `Heat_OnTime` (short) |
+| **`0x6A:6B`** | **unused** |
+| `0x6C:6D` | `Heat_Integral` |
+| `0x6E` | `Heat_Error` (short) |
+| `0x70` | `Heat_Target` (short) |
+
+A declared-but-unused sixth term in a controller that ended up as PI — a derivative term, or a
+second integrator, dropped before release.
+
+`0x53` sits between `Temperature` and `Ptr_RtcDate`, and `0x59` between `UiState` and
+`Panel_I2C_AckBit`. Single-byte holes; the neighbourhood says which module declared them but
+not what they were for.
+
+### IRAM `0x77`, `0x79`, `0x7A` — a different kind of unused
+
+These three have zero references (checked against Ghidra's reference manager, not by grep),
+but they are **not** dead declared variables like the ones above. They are gaps in Keil's
+**overlaid local-variable area**, which occupies `0x72`–`0x7C`.
+
+BL51 analyses the call tree and gives functions that can never be live simultaneously the same
+addresses. The evidence is in the reference counts:
+
+| | | |
+|---|---|---|
+| `0x74:75` | 17 refs | `Auto_EvaluateSchedule`, `Clock_PlusMinute`, `NVRAM_ValidateAll`, `Key_ToggleHelper`, `Service_EditByteParam` — **five unrelated functions** |
+| `0x76` | 9 refs | `RTC_SetTimeOfDay`, `Service_EditByteParam` |
+| `0x78` | 4 refs | `Service_EditByteParam` and its three callers — a parameter passed in memory |
+| `0x7B`, `0x7C` | 2 refs each | `Eep_WriteByteAt` |
+| **`0x77`, `0x79`, `0x7A`** | **0 refs** | nothing |
+
+The clinching detail is that **none of `0x74`–`0x7C` appears in the C51 initialisation table**.
+Overlaid locals are not initialised; only declared globals are. So these three were never
+declared in the source at all — the linker simply never had to assign them, because the largest
+overlay group in this band did not need that many bytes.
+
+They are labelled `OverlayGap_77`, `OverlayGap_79`, `OverlayGap_7A`.
+
+The stack starts above the band: `_RESET` sets `SP = 0x7C`, so the first `PUSH` writes `0x7D`
+and nothing here is ever touched by the stack.
+
+`XDATA[0x0034…37]` (`WriteOnly_TempPrevAsLong`) is a near miss: `Temp_AcquireAndLinearise`
+stores a sign-extended 32-bit copy of the previous temperature there on every measurement
+(`0x2400`, via `Keil_Store32Xdata`), but nothing ever reads it back. Leftover from development.
+
+## 19. Is the memory map complete?
+
+Yes, with three named exceptions. Measured rather than assumed:
+
+### CODE — 32 KiB
+
+| range | status |
+|---|---|
+| `0x0000`–`0x2790` | **10 129 / 10 129 bytes accounted for, 100 %** — every byte is either an instruction inside one of the 103 named functions, or defined data |
+| `0x2791`–`0x7FFF` | verified byte-for-byte to be `0x00` padding |
+
+The defined data is: the 7-segment font (`0x1745`), the LED 1-of-N decoder (`0x1755`), the
+orphaned block (`0x175F`), the C51 initialisation table (`0x024E`–`0x03B0`), and 18 Keil switch
+tables, all labelled `TBL_*`.
+
+Getting to 100 % turned up one real defect: Ghidra had an instruction boundary one byte late at
+`0x0D90`, hiding the `LJMP 0x0E4E` that actually starts at `0x0D8E`. Fixed.
+
+### IRAM — 256 bytes
+
+| range | status |
+|---|---|
+| `0x00`–`0x07` | bank 0 registers R0–R7 (no bank switching exists, §16) |
+| `0x08`–`0x7C` | globals — 98 named; `0x0F`, `0x10`, `0x1C`–`0x1F` are dead |
+| `0x72`–`0x7C` | the Keil **overlaid** local area — `0x77`, `0x79`, `0x7A` are gaps in it (§18) |
+| `0x7D`–`0xFF` | stack, from `SP = 0x7C` |
+
+### Bit space — 128 bits in IRAM `0x20`–`0x2F`
+
+`0x00`–`0x33` are the flags: 51 named, plus `Dead_Bit16` and `Dead_Bit2E`. `0x34`–`0x7F`
+(IRAM `0x26.4`–`0x2F.7`) are unused.
+
+### SFR
+
+Corrected to the real C515 map in §1; registers that do not exist on this part are named
+`rsv_xx`.
+
+### XDATA — the 2 KiB TimeKeeper NVRAM
+
+| range | status |
+|---|---|
+| `0x0000`–`0x0037` | working variables, 65 named (some dead, §18) |
+| `0x0038`–`0x078F` | **1880 bytes the firmware never touches** — nearly 92 % of the NVRAM is unused |
+| `0x0790`–`0x07FF` | persisted settings and the RTC registers |
+
+The persisted area now carries real types rather than loose bytes:
+
+| address | type | |
+|---|---|---|
+| `0x07A0`, `0x07A5`, `0x07AA`, `0x07AF` | `SteamProgramme` | `word on_time; word off_time; byte fragrance` |
+| `0x07C0` | `word` | `Nvram_FragranceAmount` |
+| `0x07F0` | `word` | `Nvram_Setpoint` |
+| `0x07F8`–`0x07FF` | `byte` × 8 | the M48T02 clock registers |
+
+The 16-bit fields are plain `word`s and read correctly because the program is big-endian.
+Working variables in `0x0000`–`0x0037` are deliberately left as separate `_Hi` / `_Lo` bytes:
+the firmware does all its 16-bit arithmetic byte-wise, so that is what the decompiler shows
+either way, and merging them would only make the data view prettier while hiding how the code
+actually works.
+
+55 of the 68 XDATA symbols have incoming references. The 13 that do not are the NVRAM
+locations reached only through the `Ptr_*` register pairs — Ghidra cannot follow
+`MOV DPL,dir` / `MOV DPH,dir` — plus the dead variables in §18.
+
+### The three exceptions
+
+1. **`CODE:0x175F`–`0x178E`, 48 orphaned bytes.** Nothing references them: no `MOV DPTR,#imm`
+   points there, and scanning every 16-bit word in the image finds only two values in range,
+   both coincidental byte pairs inside instructions (`0x0AEE` is `JNZ` followed by `MOV`,
+   `0x1D6B` is `JNB In_ServiceModeSelected,…`). Decoded as display frames they trace a single
+   lit segment right around the perimeter of the four digits — a "busy" animation, most likely
+   for the heat-up phase, left behind when whatever drove it was removed. **Plausible but
+   unprovable**, since there is no code to check it against.
+2. **The dead variables** in §18 — allocated, initialised, never used.
+3. **Three facts that need a meter**, not more reading: which relay `P4.2` drives, and which
+   terminals `P1.0` and `P1.1` land on.
+
+Everything else in the image is identified.
+
+## 20. Function prototypes and local variables
+
+### Prototypes
+
+Keil C51 passes arguments in registers, so every function needed **custom storage** rather than
+a calling convention (the 8051 spec only offers `__stdcall`/`__thiscall`, neither of which
+describes this). The language does provide composite registers — `R6R7`, `R4R5`, `R4R5R6R7`,
+`R2R1`, `ACC`, `AB`, `DPTR` — which makes the signatures clean.
+
+**17 functions genuinely take arguments:**
+
+| function | signature |
+|---|---|
+| `Keil_Mul16` | `short (short a @R6R7, short b @R4R5) -> R6R7` |
+| `Keil_UDiv16` / `Keil_SDiv16` | `(dividend @R6R7, divisor @R4R5) -> R6R7`, remainder left in `R4R5` |
+| `Keil_Add8To16AtDptr` | `void (word *dst @DPTR, byte addend_hi @ACC, byte addend_lo @B)` |
+| `Keil_Store32Xdata` | `void (dword *dst @DPTR, dword value @R4R5R6R7)` |
+| `Keil_LoadViaGenericPtr` | `byte (byte memtype @R3, ushort addr @R2R1) -> ACC` |
+| `Keil_AddToViaGenericPtr` | `void (byte delta @ACC, byte memtype @R3, ushort addr @R2R1)` |
+| `Keil_SwitchDispatch` / `…16` | `void (byte caseValue @ACC)` / `(keysLow @ACC, keysHigh @B)` |
+| `I2C_WriteByte_GetAck` | `void (byte value @R7)` |
+| `I2C_Start_SendAddr` | `void (byte slaveAddr @R7, byte readFlag @R5)` |
+| `Eep_ReadByte` | `byte () -> R7` |
+| `Eep_WriteByte_GetAck` | `void (byte value @R7)` |
+| `Eep_Start_SendAddr` | `void (byte slaveAddr @R7, byte readFlag @R5)` |
+| `Eep_WriteByteAt` | `void (byte wordAddr @R7, byte value @R5)` |
+| `Service_EditByteParam` | `void (byte memtype @R3, ushort addr @R2R1, byte minValue @R5)` |
+| `Key_ToggleHelper` | `void (byte arg7 @R7, byte arg5 @R5, byte arg3 @R3)` |
+
+The other **85 are `void f(void)`**. That matters: the decompiler had invented `param_1`,
+`param_2` for many of them purely from register state left over in the caller, which read as
+though the function took arguments when it does not.
+
+The payoff is immediate — `Keil_Mul16` now decompiles to a one-liner:
+
+```c
+short Keil_Mul16(short a,short b) { return a * b; }
+
+void Eep_WriteByteAt(byte wordAddr,byte value)
+{
+  Eep_SavedR7 = wordAddr;
+  Eep_SavedR5 = value;
+  Eep_Start_SendAddr(0x50,0);
+  Eep_WriteByte_GetAck(Eep_SavedR7);
+  Eep_WriteByte_GetAck(Eep_SavedR5);
+  Eep_Stop();
+}
+```
+
+Results that a prototype cannot express — carry-flag returns from `Key_FastRepeatTick`,
+`Eep_WriteByte_GetAck` and `Eep_ReadSDA`, the ACK that `I2C_WriteByte_GetAck` leaves in
+`Panel_I2C_AckBit`, and the remainder `Keil_UDiv16` leaves in `R4R5` — are recorded as plate
+comments instead.
+
+### Locals
+
+33 locals renamed across 21 functions, in the places where the decompiler's variable stands
+for a real value: the two key bytes in `Panel_ReadKeys_PCF8574`, `sampleNow` / `sampleBefore`
+in the four input debouncers, the digit and product temporaries in the display renderers, the
+BCD parts in `RTC_GetMinutesSinceMidnight`, and so on. For example:
+
+```c
+void Input_Debounce_P1_0(void)
+{
+  byte sampleBefore = P1_0_Last;
+  P1_0_Prev = P1_0_Last;
+  byte sampleNow = P1;
+  P1_0_Last = ~sampleNow & 1;
+  if (P1_0_Last == sampleBefore) In_P1_0_SafetyChain = P1_0_Last == 1;
+}
+```
+
+**What was deliberately left alone.** Most remaining `bVar*` / `cVar*` are not source
+variables at all — they are the decompiler modelling the carry and borrow of `SUBB` chains,
+which is how the 8051 does every 16-bit comparison. Inventing names for those would imply a
+structure the original C did not have.
+
+Likewise the `in_R1`, `in_R6R7` and similar inputs on `Prog_EditOnTime`, `Prog_EditOffTime`,
+`Prog_EditFragrance`, `Clock_Edit`, `Setpoint_Edit` and `Key_TopLevelMenu` are **correct**:
+those are jump-table targets entered mid-flow from `Prog_DriveMatrixAndDispatch` and friends,
+so they really do inherit live register state. They are not missing parameters.
+
+### One wart of the Ghidra 8051 model
+
+Direct addresses `0x00`–`0x07` *are* R0–R7 of bank 0 on the hardware, but Ghidra keeps
+`INTMEM:07` and the register `R7` as separate storage. Keil exploits the aliasing constantly —
+`MOV R3,0x07` reads the value a callee just returned in R7 — so the decompiler shows
+`SevenSegFont[BANK0_R7]` where the source said `SevenSegFont[quotient]`. Nothing in the
+database can fix that; it is worth recognising when reading any function that calls
+`Keil_UDiv16` or `Keil_Mul16`.
+
+## 21. What else the manual gives us
+
+A second pass over *Dampferzeuger COMFORT Plus 4500/6000/9000/18000*, D-01.2003, reading the
+sections that are not about plumbing.
+
+### Timeouts — all four confirmed in the code
+
+`KeyHoldCount` (`IRAM[0x5B:0x5C]`) counts scans in which the debounced key state did **not**
+change, so with nothing pressed it doubles as an idle timer. It saturates at `0xFFFF`. Every
+threshold compared against it corresponds to a figure the manual states:
+
+| constant | passes | time | manual | code |
+|---|---|---|---|---|
+| `0x0028` | 40 | 1 s | "dauerdrücken für schnellen Vorlauf" | `Key_FastRepeatTick` |
+| `0x0050` | 80 | 2 s | tap vs. hold on the Automatik key | `Key_Automatik_ShortPress`, and the `0x8C` service combo at `0x22D2` |
+| `0x00C8` | 200 | 5 s | "nach 5 Sekunden wird der zuletzt eingegebene Wert automatisch gespeichert" | `Fragrance_AmountEdit` |
+| `0x0258` | 600 | **15 s** | "wird innerhalb von 15 Sekunden keine Taste betätigt, springt die Anzeige wieder in den Normalbetrieb zurück" | `Clock_Edit_IdleTimeout` `0x0B73`, `Setpoint_Edit_IdleTimeout` `0x0C9E` |
+
+The 15 s case also matches the manual's sharper claim that the pending value is *discarded*:
+the timeout only forces `UiState = 1`, and nothing but the `#` key ever writes the edit buffer
+to NVRAM.
+
+### The 10-minute heater delay is not a timer
+
+§13.5 and §14 step 10 both say the heater comes on "nach ca. 10 Minuten". **There is no such
+timer in the firmware.** `Heater_Regulate` is gated by `In_P1_0_SafetyChain` (`P1.0`) and
+nothing else. So the ten minutes is simply how long the vessel takes to fill — which is good
+independent evidence that **`P1.0` is the water-level probe**, upgrading that from a guess
+(§5) to a well-supported reading.
+
+### "Externe **Wechsel**-Schalter Licht und Dampf"
+
+The system schematic labels the external switches as *changeover* switches, not simple
+contacts. That is exactly the XOR in `Out_P4_3_Light` — panel flag XOR `In_ExtLightSwitchToggle`
+— and confirms the wall switch and the panel key behave as a two-way pair (§4, §11a).
+
+### The panel cable is 8 × 0.25 mm²
+
+§4.6 lists the *Bedientableau* as **8 conductors**, matching wires 11–18 on the wiring diagram.
+That fits the firmware's pin usage exactly:
+
+| | |
+|---|---|
+| 2 | supply (+, −) — wires 11 white / 12 brown |
+| 4 | the two I²C pairs — `P1.6`+`P1.4` SCL, `P1.7`+`P1.5` SDA |
+| 1 | SDA read-back — `P1.3` |
+| 1 | Normal / Service select — `P3.4`, wire 13 green, labelled *Service* |
+
+Eight signals, eight wires, no spare. Useful for §13b: there is no unused conductor in the
+existing cable to borrow.
+
+### Sensor and panel run on 10 V
+
+The wiring diagram marks both the *Temperaturfühler* and the panel LEDs as
+*Kleinspannung 10 V*. The NTC divider is fed from 10 V and scaled into the C515's reference
+range, which is the context for `DAPR = 0x06` compressing the conversion window onto the upper
+⁵⁄₈ of V<sub>AREF</sub> (§6).
+
+### There is no operating-hour counter
+
+§14 recommends descaling "nach ca. 50 Betriebsstunden" with a table of intervals by water
+hardness. Nothing in the firmware counts operating hours — no such variable exists in IRAM,
+XDATA or the NVRAM map. It is advice to the operator, not a machine function. Worth knowing
+before hunting for a service counter to reset.
+
+### Auto mode really does lock out the Hand key
+
+§13.4.2: "Ist die automatische Dampfproduktion aktiviert … ist kein manuelles Ein-/Ausschalten
+der Dampfproduktion mittels Hand-Taste möglich." Confirmed: the Hand-key test at `0x067A`
+sits inside `Auto_EvaluateSchedule`'s **manual-mode** branch, reached only when
+`Nvram_AutoModeFlag != 1`.
+
+### Accessories worth knowing
+
+*Ventilator, NW 100, 22 W / 220 V* (art. 6838) is the extractor behind `K102 Abluft`;
+*Zuluft-Gebläse* is art. 683303 behind `K103`. There is also a **Notrufschalter, 24 V**
+(art. 681120) in the catalogue — an emergency-call switch, and the most plausible customer for
+`K105 Extern`, though the manual never connects the two explicitly. That remains one of the
+open bench items in §14.
+
+## 22. The board photo — `cache_26755988.jpg`
+
+A file that had been sitting in the project folder all along. It is a 800×600 photo of the
+**Basisplatine Plus, Id-Nr. 136 052** — the exact board this firmware runs on — and it settles
+most of what was left open.
+
+### Terminal strip X111
+
+| terminals | silkscreen | goes to |
+|---|---|---|
+| 1–2 | **Pumpe** | fragrance dosing pump, 24 V~ → `P4.0` |
+| 3–6 | **Anzeige 1** | 4-wire auxiliary display port |
+| 7–10 | **Anzeige 2** | 4-wire auxiliary display port |
+| 11–18 | **Bedienteil** | the 8-wire control panel cable |
+| 19–20 | **Licht** | external light changeover switch → `P1.2` |
+| 21–22 | **Muenz** | coin timer / external steam contact → `P1.1` |
+| 23–24 | **Wasser** | water level → `P1.0` |
+| 25–26 | **Temperatur** | the NTC |
+
+Mains outputs on the opposite edge, each with its own fuse and varistor: `X101 Dampf F101`,
+`X102 Abluft F102`, `X103 Zuluft F103`, `X104 Licht F104`, `X105 Extern F105`, plus an
+unpopulated **`F106 Reserve`**.
+
+### What this resolves
+
+* **`P1.0` is the water level.** Terminals 23–24 are labelled *Wasser*, and `Heater_Regulate`
+  is gated by that flag alone with no start-up timer — which is why the manual's "heater comes
+  on after about 10 minutes" is just fill time. Two independent lines of evidence agreeing.
+* **`P1.1` is the coin/external steam contact** (*Muenz*) and **`P1.2` the external light
+  switch** (*Licht*). Both were "best reading" in §5; both are now labelled on the board.
+* **`P3.4` is the Normal/Service selection.** The board carries a jumper **`S101`** silkscreened
+  `Normal` / `Service` right beside the terminal strip. The firmware has exactly one
+  service-mode input and the board exactly one such jumper.
+* **The NVRAM is an ST `M48T02-120PC1` TIMEKEEPER SRAM** with integral lithium battery —
+  previously inferred from the register protocol, now read off the chip.
+
+### Why the firmware drives two SCL and two SDA pins
+
+Because there are **three** display/panel connectors, not one: `Bedienteil` (8 terminals) plus
+`Anzeige 1` and `Anzeige 2` at 4 terminals each — exactly enough for +, −, SCL, SDA. The
+firmware runs two independent I²C buses with identical traffic and one shared input on `P1.3`,
+so **Anzeige 1 and 2 are display repeaters** mirroring whatever the main panel shows.
+
+**This is the best place to attach the external interface** (§13b). It is a purpose-built,
+unused 4-terminal port carrying the full display and LED traffic, so a listener needs no
+splicing into the panel cable and no second master on the bus. It supersedes the concern in
+§21 that the 8-wire cable had no spare conductor — the spare capacity is a separate connector.
+
+### The EPROM label convention
+
+The EPROM in the photo is labelled `DG-Basis V1.02 / 11.12.97 / #88F4` — an older firmware
+than ours. That is the same `<name> <version> / <date> / #<checksum>` convention as the
+filename `DG-Plus V3.00- NTC #7F61 12.03.01`, which confirms the meaning of `#7F61` (see §23).
+
+### Still open
+
+`P4.2` and `P4.4`. With the board read, the likeliest assignment is now `P4.4 = K103 Zuluft`
+(it is held on for as long as the regulator runs, which is what a supply-air blower should do)
+and `P4.2 = K105 Extern` (a service-enabled output toggled by the `#` key is exactly what an
+auxiliary terminal is for). Neither is proven, and the water solenoid may not be MCU-driven at
+all — the wiring diagram puts it behind the `WCS 1.0 Niveau` unit.
+
+## 23. The `#7F61` in the filename is a checksum
+
+It is the **16-bit sum of every byte in the image**:
+
+```
+sum(all 32768 bytes) & 0xFFFF = 0x7F61
+```
+
+(The same value results from summing only `0x0000`–`0x2790`, since the rest is `0x00`.) Neither
+a CRC-16/CCITT nor a CRC-16/IBM over any range produces it. The board photo shows the same
+convention on the physical EPROM label, `#88F4` for `DG-Basis V1.02`.
+
+**The firmware never verifies it.** Every `MOVC` in the image is accounted for — font lookups,
+`LedBitTable`, the init-table interpreter, the CODE branch of `Keil_LoadViaGenericPtr`, and the
+two switch dispatchers — and none of them walks the ROM. Because CODE coverage is 100 % (§19),
+that is a sound negative rather than a failure to find one.
+
+**So a patched ROM needs no checksum fixup.** The sum is a production and labelling convention
+only. If you do patch something — the 55.0 °C setpoint clamp at `0x0D1B`/`0x0D21`/`0x0D25`/
+`0x0D29` being the obvious candidate — recompute the sum and rename the file to match, purely
+so the label stays honest.
+
+## 24. The 8-wire panel cable
+
+From the *Anschluss Bedienteil* box of the wiring diagram (page 13), which `pdftotext` mangles
+but renders cleanly as an image. The eight conductors are drawn as **two groups**:
+
+| terminal | colour | |
+|---|---|---|
+| 11 | weiss | **+** } supply for the Bedientableau |
+| 12 | braun | **−** } |
+| 13 | grün | |
+| 14 | gelb | |
+| 15 | grau | six signal conductors |
+| 16 | rosa | |
+| 17 | blau | |
+| 18 | rot | |
+
+Only the supply pair is annotated. The six signal wires are listed by colour with no function
+given, and **the firmware cannot tell us which is which** — it only tells us what must be
+present. See §25: the link is optocoupled, so SDA out and SDA in are separate conductors.
+
+### What the firmware requires on this cable
+
+`SCL`, `SDA`, and the SDA read-back path. The C515 drives two SCL pins (`P1.6`, `P1.4`) and two
+SDA pins (`P1.7`, `P1.5`) with **identical** data, and reads SDA back on `P1.3`.
+
+The reason for the doubling is now clear from the slave addressing. The SAA1064's I²C address is
+strap-selected from only four values and the firmware only ever writes `0x38`; two displays on
+one bus would both be `0x38` and could not be addressed separately. Running a **second, parallel
+bus** with the same traffic gets you extra displays showing the same content for free — which is
+exactly what the `Anzeige 1` and `Anzeige 2` ports are, at 4 terminals each (+, −, SCL, SDA).
+
+So the most likely split is:
+
+* **bus A** → `Bedienteil`: display, LEDs **and keys**, with SDA read back on `P1.3`
+* **bus B** → `Anzeige 1` / `Anzeige 2`: display only, write-only, no read-back needed
+
+That accounts for 3–5 of the six signal wires depending on whether both buses also run to the
+main panel. **The remaining conductors are not determined by the code.** A continuity check from
+terminals 13–18 to the C515 pins settles it in a few minutes; guessing from the colour order
+would be invention.
+
+### Two things the rendered diagram settles
+
+* The **Normal/Service switch is drawn on the base-board side**, beside terminals 21–26 — not as
+  a conductor in the panel cable. That matches jumper `S101` in the board photo and corrects the
+  guess in §21 that it was wire 13 (green).
+* The heater chain is `X101 Dampf → STB 135 °C → Heizschütz`, and the **fresh-water Magnetventil
+  is driven from the WCS 1.0 level unit** (Artikel-Nr. 122425), *not* from the microcontroller.
+  So no `P4` bit is the water valve — which makes **`P4.4 = K103 Zuluft`** the better reading, as
+  it is held on for exactly as long as the regulator runs.
+
+## 25. The installed board — `IMG_0950.jpeg`, `IMG_2344.jpeg`
+
+Two close-ups of the board **in the actual machine**, and the EPROM label reads
+`DG-Plus / V3.00 - NTC / #7F61 12.03.01` — this is the unit the binary came from, not just a
+board of the same type.
+
+### Parts identified
+
+| ref | part | |
+|---|---|---|
+| U100 | **Infineon `SAB-C515-LN`**, date code 0328 | the CPU, ROM-less variant — hence the external EPROM |
+| U102 | ST EPROM, `DG-Plus V3.00 - NTC #7F61 12.03.01` | our binary |
+| — | ST **`M48T02-120PC1`** TimeKeeper | the NVRAM (§22) |
+| U101 | `74HCT573` | address latch for the external bus — the P0 demux |
+| U105, U108 | **2 × `74HCT540D`** | octal **inverting** buffers |
+| U109 | **`ULN2003A`** | 7-channel Darlington sink array |
+| V100, V103–V106 | **5 × `SFH6106-2`** | optocouplers, panel side |
+| V101, V102, V120 | 3 × another optocoupler type | input side |
+
+### Every hardware inference from the firmware now has silicon behind it
+
+**Why `P4` is active low.** The chain is `P4.x → 74HCT540 (inverting) → ULN2003A → relay coil`.
+A ULN2003 channel conducts on a HIGH input and the 540 inverts, so `P4.x = 0` energises the
+relay — exactly the polarity `Outputs_UpdateP4` implements. Seven ULN channels for the seven
+driven `P4` bits; **`P4.1`, the one this firmware never sets, is the spare channel**.
+
+**Why the I²C software writes the complement.** The same 74HCT540 inverting buffers drive
+`P1.4`–`P1.7`. The inverting drivers I deduced from `MOV C, ~bit` are real parts.
+
+**Why there are two buses, and why one is write-only.** There are exactly **five** SFH6106
+optocouplers on the panel side, which splits as:
+
+| bus | channels | |
+|---|---|---|
+| A | SCL out, SDA out, **SDA in** = 3 | → `Bedienteil`, the one with the keys |
+| B | SCL out, SDA out = 2 | → `Anzeige 1` / `Anzeige 2` |
+
+Bus B has **no return channel**. That independently confirms the read-back analysis: the
+`Anzeige` ports are display repeaters and physically cannot report keys.
+
+**Why there are exactly three isolated inputs.** Three optocouplers of a different type, for
+the three terminal pairs *Licht*, *Muenz*, *Wasser* — i.e. `P1.2`, `P1.1`, `P1.0`. The count
+matches the firmware's three debounced inputs exactly.
+
+### A correction to §24
+
+Because an optocoupler is unidirectional, **SDA out and SDA in must be separate conductors** on
+the panel cable. What runs down those eight wires is not bidirectional I²C — it is a
+three-signal unidirectional variant per bus. Any interface built onto this cable has to respect
+that: you cannot simply pull a shared SDA low.
+
+For an add-on, the `Anzeige` ports remain the right attachment point (§13b, §22) — but note
+they are **write-only**, so they are a listening tap only. Injecting key presses still has to
+happen on the `Bedienteil` side or at the panel's own key contacts.
+
+## 26. The control panel
+
+*Bedientableau*, Artikel-Nr. 136054, from the figure in manual §13.1 combined with the
+firmware. It is a dumb I²C peripheral — no microcontroller of its own, just a display driver,
+four I/O expanders and the optocouplers for the isolated link.
+
+### Physical layout
+
+```
+   ≋ steam                          1     2     3     4
+   (Automatik) (Hand)          I    O     O     O     O
+                               0    O     O     O     O
+                               🌹   O     O     O     O
+                 [ 8 8 : 8 8 ]
+   (Temperatur) (Uhrzeit)  (↑)  (↓)
+   (Licht) (Duft)
+   (Abluft) (◇ Raute)                        HOESCH Design
+```
+
+Each key has its LED at the **upper left** of the key. The two arrow keys are the **only ones
+without an LED** — which is precisely why the firmware has eight function-LED flags and not ten.
+
+The matrix row labels printed on the panel are **`I`** (steam ON time), **`0`** (steam OFF time)
+and a **rose** (fragrance), matching §13.4.4–13.4.6.
+
+### Complete device map
+
+| slave | direction | contents |
+|---|---|---|
+| `0x38` SAA1064 | out | 4 digits, `88:88`; colon = the DPs of digits 1 and 2; degree sign is a literal segment pattern in digit 4 |
+| `0x20` PCF8574 | **in** | 8 keys |
+| `0x21` PCF8574 | out + **in** | 6 LEDs (matrix row 🌹 on bits 4–7, Hand bit 3, Automatik bit 2) **and 2 keys on bits 1:0** |
+| `0x22` PCF8574 | out | 8 LEDs — matrix row `I` on bits 0–3, row `0` on bits 4–7 |
+| `0x23` PCF8574 | out | 6 LEDs — Temperatur, Uhrzeit, Licht, Duft, Abluft, Raute on bits 0,1,2,3,5,6; **bits 4 and 7 unused** |
+
+20 LEDs (12 matrix + 8 function) and 10 keys — exactly what the figure shows. Two spare LED
+outputs remain on `0x23`.
+
+### The key bits are in physical reading order
+
+| bit | key | | bit | key |
+|---|---|---|---|---|
+| `0x20`.0 | Temperatur | | `0x20`.4 | Licht |
+| `0x20`.1 | Uhrzeit | | `0x20`.5 | Duft |
+| `0x20`.2 | **↑** | | `0x20`.6 | Abluft |
+| `0x20`.3 | **↓** | | `0x20`.7 | Raute |
+| `0x21`.0 | Automatik | | `0x21`.1 | Hand |
+
+Left to right, top to bottom, exactly as the keys are printed. Every one of those was derived
+independently from the code before the figure was consulted, so the agreement is a real check
+rather than a fitted result.
+
+It also explains the PCB partition: slave `0x21` owns the whole top group — the Hand and
+Automatik keys *and* their LEDs *and* the fragrance matrix row — while `0x20` takes the eight
+keys of the lower three rows.
+
+### On the arrow keys
+
+The panel prints **↑** and **↓**. The manual's *"linke Pfeil-Taste"* / *"rechte Pfeil-Taste"*
+refers to their left/right **positions**, not to their symbols: the left key is ↑ = increase,
+the right key is ↓ = decrease. Both the setpoint editor (+5 / −5) and the clock editor
+(hours / minutes) confirm it.
+
+### What a replacement panel needs
+
+A SAA1064 at `0x38`, PCF8574s at `0x20`, `0x21`, `0x22`, `0x23`, all **active low**, behind
+three optocoupled signals (SCL, SDA out, SDA in — §25). The firmware polls keys and rewrites
+the display and all three LED bytes every 25 ms pass, so a replacement has to answer reads on
+`0x20`/`0x21` promptly but never needs to initiate anything.

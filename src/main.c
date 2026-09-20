@@ -179,6 +179,11 @@ void Panel_And_Outputs_Update(void)
 
 void main(void)
 {
+    /* The original applies this before main, from ?C_START. Here it has to be
+     * explicit: every variable is declared __at an absolute address, and SDCC
+     * does not initialise absolute variables. */
+    C51_ApplyInitTable();
+
     Outputs_AllOff();
     Timer0_Init();
     ADC_Init();

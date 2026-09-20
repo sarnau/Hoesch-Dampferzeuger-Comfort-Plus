@@ -1018,14 +1018,9 @@ __xdata __at (0x0032) int Dead_TempVar;
 xdata  int              Dead_TempVar               _at_ 0x0032;
 #endif
 #ifdef __SDCC
-__xdata __at (0x0034) unsigned char WriteOnly_TempPrevAsLong;
+__xdata __at (0x0034) long WriteOnly_TempPrevAsLong;  /* 4 bytes: 0x34-0x37 */
 #else
-xdata  unsigned char    WriteOnly_TempPrevAsLong   _at_ 0x0034;
-#endif
-#ifdef __SDCC
-__xdata __at (0x0035) unsigned char WriteOnly_TempPrevAsLong_1;
-#else
-xdata  unsigned char    WriteOnly_TempPrevAsLong_1 _at_ 0x0035;
+xdata  long             WriteOnly_TempPrevAsLong   _at_ 0x0034;  /* 4 bytes */
 #endif
 #ifdef __SDCC
 __xdata __at (0x0038) unsigned char NVRAM_UnusedArea;
@@ -1428,6 +1423,9 @@ void Service_MenuStateMachine(void);
 void Service_EditByteParam(unsigned char xdata *value, unsigned char minValue);
 void Service_EditTempTrim(void);
 void Key_ToggleHelper(unsigned char shown);
+
+/* init.c - the C51 initialisation table, generated from the ROM */
+void C51_ApplyInitTable(void);
 
 /* main.c */
 void Timer0_Init(void);

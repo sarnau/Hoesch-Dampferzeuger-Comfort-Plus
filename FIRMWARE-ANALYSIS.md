@@ -1038,8 +1038,16 @@ Almost every record writes zero. These are the ones that do not:
 | variable | value | why it matters |
 |---|---|---|
 | `UiState` (`IRAM[0x58]`) | 1 | start on the normal display |
+| `AbluftRunOnB` (`IRAM[0x14]`) | `0x5DC0` = 24000 | the 10-minute fan run-on starts already **expired** |
 | `Nvram_ValidFlag` (`XDATA[0x0007]`) | 1 | assume valid until `NVRAM_ValidateAll` says otherwise |
 | `Prog_EditIndex` (`XDATA[0x0010]`) | 1 | programme 1 |
+| `Prog_EditStep` (`XDATA[0x0011]`) | 1 | start the programming walk on the ON time |
+| `Fragrance_Amount` (`XDATA[0x0016]`) | `0x0032` = 50 | the documented default dose |
+| `Temp_Linearised` (`XDATA[0x0030]`) | `0x01E0` = 480 | 48.0 °C, so the first pass has a plausible reading |
+
+An earlier revision of this table listed only the first, third and fourth. The seven above
+are the complete set: the table was re-parsed from the ROM by `sim/geninit.py`, which walks
+all 105 records and ends exactly on the `0x00` at `0x03B0`.
 | `Prog_EditStep` (`XDATA[0x0011]`) | 1 | the on-time step |
 | `Fragrance_Amount` (`XDATA[0x0016:17]`) | 50 | the documented factory dose |
 | `AbluftRunOnB` (`IRAM[0x14:15]`) | `0x5DC0` = 24000 | starts already expired — 10 min at 25 ms |

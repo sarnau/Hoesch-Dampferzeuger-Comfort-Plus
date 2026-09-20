@@ -100,7 +100,7 @@ def main():
         diff = [k for k in sorted(oi) if oi.get(k) != ri.get(k)]
         buckets = {}
         for k in diff:
-            buckets.setdefault(classify(label, k, names), []).append(k)
+            buckets.setdefault(classify(label, k, names, oi, ri), []).append(k)
         print('  %s - %d bytes, %d differ' % (label, len(oi), len(diff)))
         for why in sorted(buckets):
             ks = buckets[why]
@@ -111,6 +111,18 @@ def main():
                           % (k, names.get((label, k), ''), oi[k], ri.get(k, 0)))
         print()
     return 0
+
+def byteswapped(addr, oi, ri):
+    """the pair (addr,addr+1) or (addr-1,addr) holds the same 16-bit value
+    with the bytes the other way round"""
+    for lo in (addr - 1, addr):
+        a, b = oi.get(lo), oi.get(lo + 1)
+        c, d = ri.get(lo), ri.get(lo + 1)
+        if None in (a, b, c, d):
+            continue
+        if (a, b) == (d, c) and a != b:
+            return True
+    return False
 
 def ghidra_names():
     """address -> variable name, from the dump the doc checks are built on."""
@@ -124,10 +136,22 @@ def ghidra_names():
         pass
     return out
 
-def classify(space, addr, names):
+def classify(space, addr, names, oi=None, ri=None):
     nm = names.get((space, addr), '')
+    prev = names.get((space, addr - 1), '')
     if space == 'IRAM' and addr <= 0x07:
         return 'register bank 0 (transient)'
+    if space == 'IRAM' and addr >= 0x7D:
+        return 'the stack itself'
+    if space == 'IRAM' and 0x20 <= addr <= 0x26:
+        return 'I2C / scratch bit flags (transient)'
+    if prev.startswith('Ptr_'):
+        return 'Ptr_* - not used by the reconstruction'
+    if nm.startswith('Scratch') or prev.startswith('Scratch'):
+        return 'scratch (transient)'
+    if oi is not None and ri is not None and byteswapped(addr, oi, ri):
+        return 'BYTE-SWAPPED 16-bit value'
+
     if nm.startswith('Ptr_'):
         return 'Ptr_* - not used by the reconstruction'
     if nm.startswith('Dead_') or nm.startswith('OverlayGap'):

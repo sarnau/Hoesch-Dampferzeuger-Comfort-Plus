@@ -88,19 +88,66 @@ fields as plain `unsigned int` on the reasoning that Keil's own byte order
 matches. That reasoning is right for a Keil build and wrong for this one. On a
 real machine it would silently corrupt the user's stored setpoint and dose.
 
-### 4. The temperature path diverges
+### 4. The initialisation table was missing (fixed) — and it was the cause
 
-With the ADC reading zero, the documented algorithm predicts
-`0 → 0·7/10 − 82 = −82 → quantise −80 → 700 − (−80) = 780 = 0x030C`, and the
-original holds exactly `03 0C`. The reconstruction holds `57 99`. Not yet
-explained; it is a real divergence, not a byte-order artefact.
+The temperature path diverged, and chasing it found something larger.
 
-### Still to triage
+`RunMode` came up holding `0xDF`. A write-watchpoint showed why: **the original
+writes it during start-up, the reconstruction never writes it at all.** The
+original's write comes from `PC=0x262F` — inside the C51 initialisation-table
+interpreter.
 
-About thirty further XDATA bytes differ, mostly in `0x17`–`0x37`. Some are
-expected — `Ptr_*` is absent from the reconstruction by design, the timebase
-counters depend on cycle counts, and the EEPROM reads are meaningless with no
-slave — but the rest need going through one at a time.
+C says statics are zero-initialised, but every variable in this program is
+declared `__at` an absolute address, and **SDCC does not initialise absolute
+variables** — it only clears storage it allocates itself. So all ~40 working
+variables came up holding whatever was in RAM. With `RunMode` non-zero,
+`main` never called `Inputs_SampleAll`, so the machine never read its sensors,
+and the temperature was garbage as a consequence rather than as a bug in
+`Temp_AcquireAndLinearise`.
+
+§17 documented that table in detail; the reconstruction had simply never
+implemented it. `geninit.py` now parses all 105 records straight out of the ROM
+and emits `src/init.c`, which `main` calls first. Re-parsing it also corrected
+§17: the table has **seven** non-zero initialisers, not the three listed —
+`AbluftRunOnB = 0x5DC0` (the fan run-on starts already expired),
+`Prog_EditStep = 1`, `Fragrance_Amount = 50` and `Temp_Linearised = 480` were
+missing.
+
+XDATA differences fell from 46 bytes to 12.
+
+### 5. What is left is byte order, and it is explained
+
+    IRAM   40 differ - all accounted for:
+             26  Ptr_* pairs, absent from the reconstruction by design
+              7  register bank 0
+              3  the stack itself
+              2  scratch
+              1  I2C scratch bits
+              1  timebase counter (cycle-count dependent)
+
+    XDATA  12 differ:
+             10  byte-swapped 16-bit values
+              2  Loopback_HighCount (counts passes; cycle-dependent)
+
+    P4      matches exactly
+
+`Temp_Linearised` reads `03 0C` in the original and `0C 03` in the
+reconstruction — the same 780, opposite order. So the temperature was never
+computed wrongly; once the init table was there, the whole remaining difference
+in the temperature path was endianness.
+
+**That is the one defect still open.** Keil C51 stores 16-bit values big-endian
+and SDCC stores them little-endian. It does not matter for working variables,
+which are rebuilt every reset, but `Nvram_Setpoint`, `Nvram_FragranceAmount`
+and the programme times **persist in the battery-backed NVRAM**, so an SDCC
+build would write the user's saved settings back in the wrong order.
+
+The reconstruction is written in Keil dialect, where the plain `unsigned int`
+declarations are correct; the fault appears only in the SDCC build. Fixing it
+properly means routing the persistent fields through explicit big-endian
+accessors at 33 call sites, which costs readability in a reconstruction whose
+purpose is to be read. That trade-off is left open rather than decided
+silently.
 
 There is a deeper point underneath. The original fits its locals into the same
 `0x08`–`0x7C` space as its globals because BL51 *overlays* them along the call

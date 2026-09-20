@@ -519,16 +519,18 @@ Two relay or optocoupler outputs on those terminals give you steam and light wit
 to anything**. This is the safe, reversible half of the job. Note the manual's warning:
 *keine Fremdspannung anlegen* — dry contacts only.
 
-**Both terminal pairs are empty in this machine** (§28): X111 19–20 *Licht* and 21–22 *Muenz*
-have no wires in them. So this is not "share the terminal with the existing wall switch" — the
-screws are free, and two dry contacts land straight onto the two inputs the firmware already
-debounces. Nothing has to be cut, spliced or removed.
+The two inputs behave **differently**, and this is the single most useful thing to get right:
 
-Do keep the *Wechsel* semantics in mind (§21): `P1.2` **XORs** into the light output rather than
-forcing it, so the external contact is a toggle, not an on/off level. After a power cycle or a
-panel key press the mapping between contact state and lamp state can be inverted. If the add-on
-also listens to the LED traffic (§13b) it can see the actual state and correct itself with one
-extra toggle; without that feedback it is open-loop and will occasionally be out of phase.
+* **`P1.1` (*Muenz*, terminals 21–22) is a level enable, not a toggle.** Open forces
+  `SteamDemand = 0` on every pass of the control loop, in both auto and manual mode. In this
+  machine the pair is bridged by a red shorting link (§28) — that link is the reason the unit
+  makes steam. Swap it for your relay contact and you have unambiguous external steam on/off,
+  with no state to keep track of.
+* **`P1.2` (*Licht*, terminals 19–20) is a genuine changeover.** It **XORs** into the light
+  output rather than forcing it, so the external contact is a toggle. After a power cycle or a
+  panel key press the mapping between contact state and lamp state can invert. If the add-on
+  also listens to the LED traffic (§13b) it can see the actual state and correct itself with one
+  extra toggle; without that feedback it is open-loop and will occasionally be out of phase.
 
 That leaves the fan and the temperature.
 
@@ -550,7 +552,7 @@ Because the C515 is the only master, this arrangement never contends for the bus
 
 Note the second panel connector (`Anzeige 2` on the terminal strip, and the duplicated SCL/SDA
 pairs in the firmware): you can most likely hang the add-on there instead of splicing into the
-existing panel cable. **Both `Anzeige` ports are unwired in this machine** (§28), so the screws
+existing panel cable. **Both `Anzeige` ports are confirmed unwired in this machine** (§28), so the screws
 are free — but they are *write-only* (§25: bus B has no return optocoupler), which makes them a
 display tap only. Key injection still has to happen at the panel's own key contacts. Verify with
 a meter which of terminals 3–6 / 7–10 are +, −, SCL and SDA before relying on it.
@@ -1334,12 +1336,12 @@ most of what was left open.
 
 | terminals | silkscreen | goes to | wired in this unit? |
 |---|---|---|---|
-| 1–2 | **Pumpe** | fragrance dosing pump, 24 V~ → `P4.0` | **no** |
+| 1–2 | **Pumpe** | fragrance dosing pump, 24 V~ → `P4.0` | yes (brown + black) |
 | 3–6 | **Anzeige 1** | 4-wire auxiliary display port | **no** |
 | 7–10 | **Anzeige 2** | 4-wire auxiliary display port | **no** |
 | 11–18 | **Bedienteil** | the 8-wire control panel cable | yes, all 8 |
-| 19–20 | **Licht** | external light changeover switch → `P1.2` | **no** |
-| 21–22 | **Muenz** | coin timer / external steam contact → `P1.1` | **no** |
+| 19–20 | **Licht** | external light changeover switch → `P1.2` | **no** — open |
+| 21–22 | **Muenz** | coin timer / external steam contact → `P1.1` | **shorting link** (red wire) |
 | 23–24 | **Wasser** | water level → `P1.0` | yes |
 | 25–26 | **Temperatur** | the NTC | yes |
 
@@ -1661,21 +1663,63 @@ screw is readable. Most of it is empty.
 
 | terminals | silkscreen | wires present |
 |---|---|---|
-| 1–2 | Pumpe | — |
-| 3–6 | Anzeige 1 | — |
-| 7–10 | Anzeige 2 | — |
+| 1–2 | **Pumpe** | 2 — brown + black |
+| 3–6 | Anzeige 1 | **none** |
+| 7–10 | Anzeige 2 | **none** |
 | 11–18 | **Bedienteil** | **8** — weiss, braun, grün, gelb, grau, rosa, blau, rot |
-| 19–20 | Licht | — |
-| 21–22 | Muenz | — |
-| 23–24 | **Wasser** | 2 (white pair) |
-| 25–26 | **Temperatur** | 2 (blue, brown) |
+| 19–20 | Licht | **none** — left open |
+| 21–22 | Muenz | a red **shorting link**, 21 to 22 |
+| 23–24 | **Wasser** | wired |
+| 25–26 | **Temperatur** | wired (blue, brown) |
 
-Twelve of the twenty-six terminals are used. Everything that reaches this board comes in on
-three cables: the panel, the level switch and the NTC.
+Calibration note: terminal indices here are counted from the moulded seams between the
+terminal-block segments (2\|3, 10\|11, 18\|19) and from the strip's right-hand end cap, not
+from the silkscreen digits, which sit at a different parallax to the screws. The conductors all
+lean left as they descend, so a wire's screw is at or slightly right of where it is seen lower
+down.
+
+Terminals 3–10 are unambiguously empty: eight consecutive bare screws, with the Pumpe pair
+wired immediately to their left and the Bedienteil cable immediately to their right, in the same
+high-magnification crop.
+
+The red conductor looping below terminals 18–22 is **a shorting link across 21 and 22** — both
+of its ends land on the *Muenz* pair. That is why it forms a U with slack: it is a jumper, not a
+cable going anywhere. (I first misread it as possible slack on wire 18, *rot*.)
+
+### The `Muenz` link is what makes this machine produce steam at all
+
+`P1.1` is not a toggle. `Input_Debounce_P1_1` @`CODE:186c` computes `P1_1_Prev = ~P1 & 2` and
+promotes it to `P1_1_DebounceState = P1_1_Prev | 1` only once two consecutive samples agree.
+With the contact **open** the debounce state never leaves `0`, and `Auto_EvaluateSchedule`
+@`CODE:0633` opens with
+
+```c
+if (P1_1_DebounceState == 0) SteamDemand = 0;
+```
+
+so an open *Muenz* input forces steam demand to zero on **every** pass, in auto mode and in
+manual mode alike. It is a hard enable, not a request: with 21–22 open this machine makes no
+steam whatsoever, no matter what the panel says.
+
+The red link is therefore the standard way of commissioning the unit without a coin timer —
+permanently assert the enable. Worth knowing before anyone "tidies up" a stray-looking wire.
+
+**And it is the ideal attachment point for external steam control.** Pull the link, put a relay
+or optocoupler contact across 21–22 in its place, and you have real on/off: closed = the machine
+behaves exactly as it does today, open = steam inhibited at the manufacturer's own designed-in
+interlock, upstream of the scheduler and with the entire `Outputs_UpdateP4` safety scheme (§4)
+untouched. No toggle-phase problem, because unlike `P1.2` this input is a level.
+
+### `Licht` open means the panel key has sole control
+
+With 19–20 open, `In_ExtLightSwitchToggle` stays `0` and `Out_P4_3_Light` @`CODE:1be8` reduces
+to `Req_P4_3_Light_On = Want_Light_Panel`. The XOR branch has never been exercised in this
+machine. A dry contact added across 19–20 activates it — and there it really is a changeover,
+so the add-on wants the LED read-back (§13b) to know which phase it is in.
 
 ### This confirms the panel does everything
 
-The user's reading is right and the photo settles it: with `Anzeige 1` and `Anzeige 2` empty,
+The reading is right and the photo settles it: with `Anzeige 1` and `Anzeige 2` empty,
 the *Bedienteil* cable is the **only** thing on the panel side of the board. Those eight
 conductors therefore carry, by elimination:
 
@@ -1703,23 +1747,28 @@ It turns §13 from "find somewhere to tap in" into "use the empty screws":
 
 | want | where | cost |
 |---|---|---|
-| steam on/off | X111 **21–22** (*Muenz* → `P1.1`), dry contact | free terminal, no modification |
-| light on/off | X111 **19–20** (*Licht* → `P1.2`), dry contact | free terminal, no modification |
-| read display + LEDs | X111 **3–6** or **7–10** (`Anzeige`), listen only | free terminal, no modification |
+| read display + LEDs | X111 **3–6** or **7–10** (`Anzeige`), listen only | free screws, no modification |
+| **steam on/off** | X111 **21–22** (*Muenz* → `P1.1`) | **replace the red link** with your contact — a true level enable |
+| light on/off | X111 **19–20** (*Licht* → `P1.2`), dry contact | free screws — but it is a toggle, needs LED feedback |
 | fan on/off, setpoint | parallel contacts on the panel keys (§13b) | requires opening the panel |
 
-Three of the four requested functions need **no cutting and no soldering to anything existing**
-— only the fan and the temperature still require getting inside the *Bedientableau*. And the
-display tap on the `Anzeige` port is what makes the two toggle inputs usable in closed loop,
-since it reports the resulting state back (§13a).
+Three of the four functions need nothing cut and nothing soldered — two free terminal pairs and
+one link swapped for a relay contact. Only the fan and the setpoint still require getting inside
+the *Bedientableau*. The display tap is what closes the loop for the light toggle, since it
+reports the resulting state back.
 
 One caution: `Anzeige` is a 10 V port, not 3.3 V logic, and it is the isolated side of the
 optocouplers. Level-shift it and do not assume its ground is the ESP32's.
 
 ### Also worth noting
 
-* **No fragrance pump is fitted** (terminals 1–2 empty), so `P4.0` and everything the *Duft*
-  key and the per-programme fragrance flag (§9) drive is inert in this machine. The firmware
-  still runs all of it.
-* **No coin timer and no external light switch are fitted**, which is why the `Wechsel`-switch
-  XOR on `P1.2` has never been exercised here.
+* **The fragrance pump is fitted** — terminals 1–2 carry a brown and a black conductor. So
+  `P4.0`, the *Duft* key and the per-programme fragrance flag (§9) are all live in this machine.
+  An earlier revision of this section claimed the opposite; the two wires were misread as
+  shadow at low magnification.
+* An earlier revision of this section also claimed *Licht* and *Muenz* were unwired. *Licht* is;
+  *Muenz* is not — it carries the shorting link above.
+* The second I²C bus has **no consumer at all** in this installation, since both `Anzeige` ports
+  are empty. The firmware clocks out the duplicate traffic regardless — it is not conditional on
+  anything — so the signals are present at the buffer outputs whether or not a display is
+  listening.

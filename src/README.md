@@ -108,7 +108,11 @@ describing a self-consistent program.
 | original image | 10128 |
 | SDCC rebuild | 10215 |
 
-Within 1 %. That is a reassuring number, but do not over-read it: SDCC is not
-Keil C51, and equal size is not equal code. It says the reconstruction has
-about the right amount of work in it, not that it would behave identically.
-**This image has not been run and must not be burned into a machine.**
+Within 1 %. That is a reassuring number and it is worth very little: **the
+image does not actually run.** Simulating it (see `../sim/`) shows it restarts
+forever during start-up, because SDCC places its stack at 0x24, inside the
+firmware'''s own globals at 0x08-0x7C. The fault is in the build layout rather
+than the C, and it is not yet fixed; `sim/README.md` has the diagnosis.
+
+Let that stand as the moral: equal size is not equal behaviour, and a clean
+compile is not a working program. **Do not burn this image into a machine.**

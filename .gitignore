@@ -12,3 +12,5 @@
 *.sym
 .DS_Store
 Dampfsauna.rep/**/*.ps
+orig.hex
+recon.hex

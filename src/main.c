@@ -57,10 +57,15 @@ void ADC_Init(void)
  *      /11 -> Tick_5s_Alternate        the temperature <-> clock swap
  *
  * NOTE the last divider is /11, not /10 like the one above it: the compare is
- * SETB CY before SUBB #10, which subtracts 11. The other two use CLR CY. So
- * the alternation runs 4 s low / 6 s high on an 11 s period rather than the
- * symmetric 5 / 5 the manual describes. Reproduced as found - whether the
- * author intended it cannot be recovered, but the odd one out is this one. */
+ * SETB CY before SUBB #10, which subtracts 11. The other two use CLR CY.
+ *
+ * The counter runs 1..11, the flag is set at 5 and cleared at 11, so the cycle
+ * is 00001111110 - 5 s low, 6 s high, 11 s period - not the symmetric 5 / 5
+ * the manual describes. Reproduced as found; whether the author intended the
+ * asymmetry cannot be recovered, but this divider is the odd one out.
+ *
+ * (The 12 MHz crystal is inferred from the LOW phase being exactly 200 ticks
+ * = 5 s, which is the "im Wechsel von 5 Sekunden" the manual states.) */
 void Loop_WaitTickAndDivide(void)
 {
     Tick_25ms = 0;

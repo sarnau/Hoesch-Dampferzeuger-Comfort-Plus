@@ -200,10 +200,10 @@ heater phases are switched further downstream in the power module (art. no. 1360
 |---|---|---|---|---|
 | `P4.0` | `0x0E` | `0x28` | `Out_P4_0_FragrancePump` | fragrance dosing pump (24 V~) |
 | `P4.1` | `0x21` | `0x10` | never set | unused |
-| `P4.2` | `0x00` | `0x19` | `Out_P4_2_FromFlag0b` | K103 Zuluft or K105 Extern |
+| `P4.2` | `0x00` | `0x19` | `Out_P4_2_OptionRelay` | **K105 Extern**, best reading — §24 |
 | `P4.3` | `0x27` | `0x18` | `Out_P4_3_Light` | K104, cabin light |
-| `P4.4` | `0x04` | `0x1E` | `Heater_Regulate` | water solenoid / steam enable |
-| `P4.5` | `0x22` | `0x11` | `Out_P4_5_FromFlag02` | **K102 Abluft** (confirmed, §10) |
+| `P4.4` | `0x04` | `0x1E` | `Heater_Regulate` | **K103 Zuluft**, best reading — §24 |
+| `P4.5` | `0x22` | `0x11` | `Out_P4_5_Abluft` | **K102 Abluft** (confirmed, §10) |
 | `P4.6` | `0x25` | `0x14` | `Out_P4_6_SteamEnable` | steam master enable |
 | `P4.7` | `0x06` | `0x20` | `Heater_Regulate` | **K101, heating contactor** |
 
@@ -401,6 +401,35 @@ direction at once.
 
 ---
 
+## 4a. Corrections log
+
+The sections below were written as things were discovered, so several of them originally said
+something that later work disproved. Each claim has now been fixed **where it is first made**,
+and this is the record of what changed, so the corrections are not lost.
+
+Every name-to-address pairing in this document has been checked mechanically against the
+Ghidra symbol table — 104 claims, all agreeing — and the C reconstruction has been checked the
+same way: 359 absolute-address declarations and 98 function names, all agreeing.
+
+| was | is | how it was settled |
+|---|---|---|
+| Normal/Service is panel wire 13, green | jumper `S101` on the base board | the wiring diagram draws it on the board side; the board photo shows the jumper |
+| `P4.4` drives the water solenoid | `P4.4` is **K103 Zuluft**; the water valve is not MCU-driven at all | the wiring diagram puts the Magnetventil on the WCS 1.0 level unit |
+| `Anzeige 1`/`2`, *Licht*, *Muenz* and *Pumpe* are all unwired | *Pumpe* is wired, *Muenz* carries a shorting link, only `Anzeige` and *Licht* are free | re-read of the terminal strip at higher magnification, plus the owner |
+| the Leistungsmodul is a passive snubber network | three Sharp `S21ME4` photo-triac SSRs | a sharp photograph replaced a blurred one |
+| bit 15 of `Keys` is the auto-repeat phase | it is an **edge** flag — set on the scan where the state changed | reading `Panel_ReadKeys_PCF8574` while writing the reconstruction |
+| the `0x1A` divider is ÷10, 5 s high / 5 s low | it is **÷11**, 5 s low / 6 s high | its compare does `SETB CY` before `SUBB #10`, subtracting 11 |
+| `Nvram_ValidFlag` is a validity flag | it is a saved `UiState` | four accesses in the whole ROM; the only read feeds `UiState` directly |
+| `Temp_Scratch` at IRAM `0x30` | `Dead_Iram30` — nothing references it | exhaustive reference scan |
+| `XDATA[0x000B]` is a fifth service parameter | a parameter that was **dropped**, `Dead_SkippedServiceParam` | init-table record order versus what the loader reads |
+
+Stale symbol names from earlier passes — `MAYBE_ControlLoop`, `Out_P4_2_FromFlag0b`,
+`Out_P4_5_FromFlag02`, `FUN_1964`, `Keys_S20`/`Keys_S21`, `Temp_PrevAsLong`,
+`Dead_ServiceParam5` — have been replaced throughout with the names the database actually
+holds.
+
+---
+
 ## 5. What is *not* yet confirmed
 
 I could not settle these from the firmware alone:
@@ -418,7 +447,7 @@ I could not settle these from the firmware alone:
   (coin-op / *Münzautomat*) since it gates `Auto_EvaluateSchedule`, and `P1.0` is part of the
   water-level or safety chain since it gates `Heater_Regulate`. `P1.2` is confirmed as the
   external light switch, and `P3.4`, `P3.0` and `P3.1` are now settled (§11, §12).
-* `FUN_1964` (`0x1964`) walks a 10-step sequence energising one relay at a time, gated by
+* `FactoryTest_RelaySequence` (`0x1964`) walks a 10-step sequence energising one relay at a time, gated by
   patterns on `P1.0–P1.2`. It reads like a factory relay test but I have not proven it.
 
 ---
@@ -504,11 +533,17 @@ runs three cascaded dividers:
 |---|---|---|---|
 | `0x1B` | ÷4 | ~100 ms | key auto-repeat phase — tap versus press-and-hold |
 | `0x08` | ÷10 | ~1 s | the blink clock; also mirrored on pin **`P3.5`** |
-| `0x1A` | ÷10 | ~10 s | 5 s high / 5 s low — the temperature ↔ clock alternation |
+| `0x1A` | **÷11** | ~11 s | 5 s low / 6 s high — the temperature ↔ clock alternation |
+
+**The third divider is ÷11, not ÷10 like the two above it.** Its compare does `SETB CY`
+before `SUBB #10`, which subtracts 11, where the other two do `CLR CY`. So the alternation is
+not the symmetric 5/5 an earlier revision of this table claimed: the counter runs 1…11, the
+flag is set at 5 and cleared at 11, giving **5 s low and 6 s high on an 11 s period**. Whether
+that asymmetry was intended cannot be recovered — but it is the odd one out of the three.
 
 The crystal is **12 MHz**, inferred rather than measured: that makes the tick
-25 100 µs ≈ 25.1 ms, and the `0x1A` half-period exactly 200 ticks ≈ 5 s, which is the
-"im Wechsel von 5 Sekunden" the manual specifies. Everything else follows:
+25 100 µs ≈ 25.1 ms, so the alternation's **low** phase is exactly 200 ticks ≈ 5 s, which is
+the "im Wechsel von 5 Sekunden" the manual specifies. Everything else follows:
 
 * heater PWM period, 400 passes → **10 s** (a sensible time-proportional cycle for a contactor)
 * temperature recomputed every 41 passes → **≈ 1 s**
@@ -595,11 +630,13 @@ selected LED **blinks** — the manual's "obere LED … blinkt", then middle, th
 **`XDATA[0x0018:0019]` = `Prog_TimeFloor`** is the running lower bound that makes overlapping
 programmes impossible. One value is carried through the whole programming walk:
 
-| step | what happens to the floor |
-|---|---|
-| `Key_Automatik_EnterProgramming` (`0x09C1`) | floor = 0 |
-| `Prog_EditOnTime`, on `#` (`0x0D74`) | floor = the ON time just confirmed |
-| `Prog_EditOffTime`, every pass (`0x0F80`) | OFF time clamped **up** to the floor |
+Addresses below are the instruction that writes the floor, not the function entry.
+
+| step | write site | what happens to the floor |
+|---|---|---|
+| `Key_Automatik_EnterProgramming` | `0x09C1` | floor = 0 |
+| `Prog_EditOnTime`, on `#` | `0x0D74` | floor = the ON time just confirmed |
+| `Prog_EditOffTime`, every pass | `0x0F80` | OFF time clamped **up** to the floor |
 | `Prog_EditFragrance`, on `#` (`0x0FDB`) | floor = this programme's OFF time, then next programme |
 | `Prog_EditOnTime`, every pass (`0x0E4E`) | ON time clamped **up** to the floor |
 
@@ -691,10 +728,10 @@ open measurement.
 
 ## 12. The factory relay test
 
-`MAYBE_ControlLoop` calls `Toggle_P3_1` (`0x1DCF`, literally `CPL P3.1`) every pass, then
+`ControlLoop` calls `Toggle_P3_1` (`0x1DCF`, literally `CPL P3.1`) every pass, then
 `TestMode_LoopbackDetect` (`0x18EE`) samples `P3.0`. If `P3.0` follows `P3.1` — the two pins
 strapped together on a test connector — matching high and low counters both reach 4 and
-`XDATA[0x25:0x26]` is set to 1. `MAYBE_ControlLoop` then routes to `0x1964` **instead of** the
+`XDATA[0x25:0x26]` is set to 1. `ControlLoop` then routes to `0x1964` **instead of** the
 normal control chain, which steps through the relays one at a time.
 
 So the sequence at `0x1964` is a production test that cannot be reached accidentally; it
@@ -899,13 +936,14 @@ Control and scratch: `0x2C Heat_HystA` · `0x2D Heat_HystB` · `0x29 DuftScreenA
 | `0x2F` | `I2C_ShiftScratch` | `0x68` | `Heat_OnTime` (short) |
 | `0x32` | `I2C_RxByte` | `0x6C` | `Heat_Integral` (short, 0…50) |
 | `0x35:36` | `DispValue` | `0x6E` | `Heat_Error` (short) |
-| `0x39` | **`Keys_S21`** (+ bit 7 = changed) | `0x70` | `Heat_Target` (short) |
-| `0x3A` | **`Keys_S20`** | `0x72`/`0x73` | `ToggleHelper_CountA/B` |
+| `0x39:3A` | **`Keys`** — one 16-bit value | `0x70` | `Heat_Target` (short) |
+| | slave `0x21` high, `0x20` low, bit 15 = changed | `0x72`/`0x73` | `ToggleHelper_CountA/B` |
 | | | `0x78` | `Service_MaxValue` |
 
 Thirteen `Ptr_*` variables, all typed `xdata_ptr`, hold pointers into the TimeKeeper NVRAM and are set up at the top of
-whichever routine uses them: `Ptr_Setpoint` (`0x07F0`), `Ptr_Prog` (`0x07A0 + 5n`),
-`Ptr_AutoMode` (`0x0790`), `Ptr_Nvram0791`, `Ptr_FragAmount` (`0x07C0`), and one each for the
+whichever routine uses them. The address after each arrow is what the pointer *holds*, not
+where the pointer lives: `Ptr_Setpoint` → `0x07F0`, `Ptr_Prog` → `0x07A0 + 5n`,
+`Ptr_AutoMode` → `0x0790`, `Ptr_Nvram0791`, `Ptr_FragAmount` → `0x07C0`, and one each for the
 seven RTC registers `Ptr_RtcCtl`, `Ptr_RtcSec`, `Ptr_RtcMin`, `Ptr_RtcHour`, `Ptr_RtcDay`,
 `Ptr_RtcDate`, `Ptr_RtcMonth`, `Ptr_RtcYear`.
 
@@ -1054,10 +1092,10 @@ Bit flags are not written into Ghidra's separate `BITS` space; they live physica
 | `024E` | XDATA `0x0008` | `Opt_PumpDoseTime` | `00` |
 | `0252` | XDATA `0x0005` | `Opt_HashTogglesP4_2` | `00` |
 | `0256` | XDATA `0x0006` | `Opt_P4_4_Hysteresis` | `00` |
-| `025A` | XDATA `0x000B` | `Dead_ServiceParam5` | `00` |
+| `025A` | XDATA `0x000B` | `Dead_SkippedServiceParam` | `00` |
 | `025E` | XDATA `0x000A` | `TempCalTrim` | `00` |
 | `0262` | IRAM `0x46` | `P1_1_DebounceState` | `00` |
-| `0265` | IRAM `0x39…0x3A` | `Keys_S21 / Keys_S20` | `00 00` |
+| `0265` | IRAM `0x39…0x3A` | `Keys` (one 16-bit value) | `00 00` |
 | `0269` | IRAM `0x5B…0x5C` | `KeyHoldCount` | `00 00` |
 | `026D` | bit `0x17` | `In_ServiceModeSelected` | cleared |
 | `026F` | bit `0x24` | `In_P1_0_SafetyChain` | cleared |
@@ -1176,7 +1214,7 @@ Keil allocates XDATA in declaration order, so the neighbours say which module ea
 |---|---|---|
 | `0x000B` | the four EEPROM service parameters `0x05`, `0x06`, `0x08`, `0x0A` | the service-parameter module |
 | `0x0029:2A` | `FactoryTest_Step` and `Loopback_HighCount` | the loopback / factory-test module |
-| `0x0032:33` | `Temp_Linearised` and `Temp_PrevAsLong` | the temperature module |
+| `0x0032:33` | `Temp_Linearised` and `WriteOnly_TempPrevAsLong` | the temperature module |
 
 `0x000B` is the interesting one, and the record order says something sharper than "a fifth
 parameter". The first five records of the init table are, in order:
@@ -1896,7 +1934,7 @@ cable going anywhere. (I first misread it as possible slack on wire 18, *rot*.)
 `P1.1` is not a toggle. `Input_Debounce_P1_1` @`CODE:186c` computes `P1_1_Prev = ~P1 & 2` and
 promotes it to `P1_1_DebounceState = P1_1_Prev | 1` only once two consecutive samples agree.
 With the contact **open** the debounce state never leaves `0`, and `Auto_EvaluateSchedule`
-@`CODE:0633` opens with
+(`0x0590`) opens, at `CODE:0633`, with
 
 ```c
 if (P1_1_DebounceState == 0) SteamDemand = 0;
@@ -1999,11 +2037,16 @@ entries until it reads a zero target word, then advances two bytes and jumps to 
 ### The selector is the key state
 
 Every 16-bit call site loads `MOV A, Keys_S20` / `MOV B, Keys_S21`, so the case value is
-`(Keys_S21 << 8) | Keys_S20` — the two panel key bytes of §11 as one word. That makes the tables
-directly readable: `0x0004` is ↑, `0x0008` is ↓, `0x0080` is `#`, `0x0100` is Automatik. The
-high bit of `Keys_S21` distinguishes a second handler for the same physical key (`0x8004` and
-`0x0004` both appear in `Setpoint_Edit`), which fits the auto-repeat phase — that reading is
-inference, not proof.
+`Keys` — the two panel key bytes of §11 as one 16-bit value, slave `0x21` high and slave `0x20`
+low. That makes the tables directly readable: `0x0004` is ↑, `0x0008` is ↓, `0x0080` is `#`,
+`0x0100` is Automatik.
+
+**Bit 15 is an edge flag.** `Panel_ReadKeys_PCF8574` clears it at the top of every scan and sets
+it only on the scan where the debounced key state *changed*, so `0x8004` means "↑ has just been
+pressed" and `0x0004` means "↑ is still held" — which is why `Setpoint_Edit` has a handler for
+each. An earlier revision of this section guessed the bit was the auto-repeat phase; reading
+`Panel_ReadKeys_PCF8574` settles it, and the auto-repeat is a separate mechanism driven by
+`KeyHoldCount` in `Key_FastRepeatTick`.
 
 **Case `0x0000` means no key is pressed**, and it is the strongest confirmation the tables are
 read correctly: in `Clock_Edit` it routes to `0x0B73` and in `Setpoint_Edit` to `0x0C9E`, which

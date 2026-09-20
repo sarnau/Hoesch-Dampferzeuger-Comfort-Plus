@@ -1564,3 +1564,57 @@ A SAA1064 at `0x38`, PCF8574s at `0x20`, `0x21`, `0x22`, `0x23`, all **active lo
 three optocoupled signals (SCL, SDA out, SDA in — §25). The firmware polls keys and rewrites
 the display and all three LED bytes every 25 ms pass, so a replacement has to answer reads on
 `0x20`/`0x21` promptly but never needs to initiate anything.
+
+## 27. The Leistungsmodul (Artikel-Nr. 136053)
+
+Short section, because there is genuinely little in it — and that is the finding.
+
+### Terminals and parts
+
+From the wiring diagrams on printed pages 13 and 14:
+
+| | |
+|---|---|
+| inputs | `L1`, `L2`, `L3` |
+| outputs | `L1US`, `L2US`, `L3US` |
+| other | `X201`, a single spade terminal back to the base board |
+| parts | `V201`/`V211`, `V202`/`V221`, `V203`/`V231` — **three identical per-phase groups** |
+
+The installation photo shows each group as a blue **X2-class film capacitor**, a blue
+**varistor** and a **resistor** — an **RC snubber plus surge suppressor per phase**. (That photo
+is out of focus, since the camera focused on the base board, so treat the component
+identification as likely rather than certain. The topology — three identical sections in the
+phase path — is clear regardless.)
+
+### It is not connected to the microcontroller
+
+There is no control line from the base board to the module; `X201` is a power terminal. The
+firmware reaches the heaters only through:
+
+```
+P4.7 → 74HCT540 → ULN2003A → K101 "Dampf" → X101
+     → STB 135 °C limiter → Heizschütz
+     → L1/L2/L3 through the Leistungsmodul → L1US/L2US/L3US → Heizstäbe
+```
+
+So the module's job is to protect the `Heizschütz` contacts from arcing when they break an
+18 kW resistive load, and to suppress the resulting interference. The base board uses the same
+technique on its own outputs — a `220n X2` capacitor and varistors `RX100`–`RX105`.
+
+Two further arguments that it holds nothing programmable or model-specific:
+
+* **The same module serves all four models.** 4500/6000/9000 pair it with base board 136052,
+  the 18000 with 134233 — only the base board changes.
+* **It has no supply connection.** Nothing in it could be active.
+
+### What this means for the firmware
+
+The entire influence of this firmware over 4.5–18 kW of heating is **one bit, `P4.7`**,
+time-proportional over a 10 s period — in series with a mechanical safety limiter it can
+neither observe nor override. There is no phase control, no soft start and no current
+feedback. Worth keeping in mind before contemplating any change to `Heater_Regulate`: the
+firmware cannot modulate power, only duty cycle, and the STB is the only thing standing behind
+it.
+
+I could not determine what the suffix **`US`** abbreviates. Functionally the `xUS` terminals are
+the switched phase outputs feeding the heating elements.

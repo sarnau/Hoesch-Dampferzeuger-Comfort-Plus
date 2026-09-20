@@ -1800,3 +1800,53 @@ optocouplers. Level-shift it and do not assume its ground is the ESP32's.
   are empty. The firmware clocks out the duplicate traffic regardless — it is not conditional on
   anything — so the signals are present at the buffer outputs whether or not a display is
   listening.
+
+## 29. The Keil switch-dispatch tables
+
+`Keil_SwitchDispatch` (`0x273E`) and `Keil_SwitchDispatch16` (`0x2764`) are the C51 runtime's
+`switch()` helpers. Both are called with `LCALL`, then immediately **pop their own return
+address** into `DPTR` — so the jump table is the bytes that follow the call, inline in the code
+stream, and control never returns to the call site.
+
+### Entry format
+
+| | `Keil_SwitchDispatch` | `Keil_SwitchDispatch16` |
+|---|---|---|
+| entry | 3 bytes: `target_hi, target_lo, case8` | 4 bytes: `target_hi, target_lo, case_hi, case_lo` |
+| compared against | `A` | `case_hi` vs `B`, `case_lo` vs `A` |
+| terminator | `0x0000` target, then the 2-byte default | same |
+
+Targets are big-endian, like every other 16-bit value the Keil build emits. The scan walks
+entries until it reads a zero target word, then advances two bytes and jumps to the default.
+
+### The selector is the key state
+
+Every 16-bit call site loads `MOV A, Keys_S20` / `MOV B, Keys_S21`, so the case value is
+`(Keys_S21 << 8) | Keys_S20` — the two panel key bytes of §11 as one word. That makes the tables
+directly readable: `0x0004` is ↑, `0x0008` is ↓, `0x0080` is `#`, `0x0100` is Automatik. The
+high bit of `Keys_S21` distinguishes a second handler for the same physical key (`0x8004` and
+`0x0004` both appear in `Setpoint_Edit`), which fits the auto-repeat phase — that reading is
+inference, not proof.
+
+**Case `0x0000` means no key is pressed**, and it is the strongest confirmation the tables are
+read correctly: in `Clock_Edit` it routes to `0x0B73` and in `Setpoint_Edit` to `0x0C9E`, which
+§21 had already identified as the two 15-second idle timeouts from the manual, by a completely
+separate route.
+
+### State in the database
+
+11 tables, 54 cases: one 8-bit table in `Service_MenuStateMachine` (12 cases) and ten 16-bit
+tables. Target slots and defaults are `pointer`, selectors are `byte` or `word`, and every
+entry carries a reference to its target. Verified by `DgSwitchAudit` (structure, targets,
+references) and `DgSwitchAudit2` (types and sizes): all targets and defaults are instruction
+starts, no table over- or under-runs, and each table's last byte abuts the next instruction.
+
+Terminator words are typed `pointer` even though they are zero; Ghidra suppresses the null
+reference, so this creates no spurious xref to the reset vector.
+
+**One trap worth recording.** Re-creating the table data makes auto-analysis create *functions*
+at the case bodies it can reach — eight of them here, four adopting existing label names and
+four as `FUN_CODE_*`. They are not wrong exactly (a case body inherits the original caller's
+return address, so it does behave like a tail call, and ten such bodies are already functions
+by deliberate choice), but it is an unrequested model change that moves the function count.
+`DgRevertAutoFuncs.java` puts them back to labels.

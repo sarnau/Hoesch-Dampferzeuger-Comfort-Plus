@@ -24,7 +24,7 @@ void Timer0_Init(void)
 }
 
 /* The only interrupt in the firmware. */
-void Timer0_ISR(void) interrupt 1
+void Timer0_ISR(void) ISR(1)
 {
     Tick_SubCount++;
     if (Tick_SubCount > 99) {

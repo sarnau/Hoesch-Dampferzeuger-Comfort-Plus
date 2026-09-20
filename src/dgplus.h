@@ -1,17 +1,27 @@
 /* dgplus.h - shared declarations for the reconstructed source.
  *
- * Keil C51 style. Addresses are the real ones, so this doubles as the memory
- * map. Generated from the Ghidra database by DgExportC and then hand-extended
- * with the struct, the prototypes and the bit-variable declarations that a
- * header would have carried but that are not recoverable from the image.
+ * The firmware was built with Keil C51 and the reconstruction is written in
+ * that dialect. SDCC uses different spellings for the same concepts, so the
+ * declarations below are emitted both ways and selected with __SDCC. The two
+ * branches describe exactly the same memory map.
  *
- * Unlike decompiled/dgplus-sdcc.h this needs no byte-pair workaround for the
- * NVRAM: Keil C51 stores integers big-endian, which is the order the original
- * firmware wrote them in.
+ * Addresses are the real ones, so this doubles as the memory map.
  */
 
 #ifndef DGPLUS_H
 #define DGPLUS_H
+
+/* ----- dialect ----------------------------------------------------- */
+#ifdef __SDCC
+#  define bit        __bit
+#  define data       __data
+#  define idata      __idata
+#  define xdata      __xdata
+#  define code       __code
+#  define ISR(n)     __interrupt(n)
+#else
+#  define ISR(n)     interrupt n
+#endif
 
 /* One programme record in the TimeKeeper, 5 bytes. */
 typedef struct {
@@ -19,6 +29,1089 @@ typedef struct {
     unsigned int  off_time;
     unsigned char fragrance;
 } SteamProgramme;
+
+
+/* ----- special function registers ---------------------------------- */
+#ifdef __SDCC
+/* SDCC ships a Siemens header that agrees with the corrected C515 map on
+ * every register this firmware touches. Do NOT substitute regc515c.h. */
+#  include <mcs51/sab80515.h>
+SFR(SYSCON, 0xB1);      /* present on the C515, absent from sab80515.h */
+#else
+sfr   P0         = 0x80;
+sfr   SP         = 0x81;
+sfr   DPL        = 0x82;
+sfr   DPH        = 0x83;
+sfr   PCON       = 0x87;
+sfr   TCON       = 0x88;
+sfr   TMOD       = 0x89;
+sfr   TL0        = 0x8A;
+sfr   TL1        = 0x8B;
+sfr   TH0        = 0x8C;
+sfr   TH1        = 0x8D;
+sfr   P1         = 0x90;
+sfr   SCON       = 0x98;
+sfr   SBUF       = 0x99;
+sfr   P2         = 0xA0;
+sfr   IEN0       = 0xA8;
+sfr   IP0        = 0xA9;
+sfr   P3         = 0xB0;
+sfr   SYSCON     = 0xB1;
+sfr   IEN1       = 0xB8;
+sfr   IP1        = 0xB9;
+sfr   IRCON      = 0xC0;
+sfr   CCEN       = 0xC1;
+sfr   CCL1       = 0xC2;
+sfr   CCH1       = 0xC3;
+sfr   CCL2       = 0xC4;
+sfr   CCH2       = 0xC5;
+sfr   CCL3       = 0xC6;
+sfr   CCH3       = 0xC7;
+sfr   T2CON      = 0xC8;
+sfr   CRCL       = 0xCA;
+sfr   CRCH       = 0xCB;
+sfr   TL2        = 0xCC;
+sfr   TH2        = 0xCD;
+sfr   PSW        = 0xD0;
+sfr   ADCON      = 0xD8;
+sfr   ADDAT      = 0xD9;
+sfr   DAPR       = 0xDA;
+sfr   P6         = 0xDB;
+sfr   ACC        = 0xE0;
+sfr   P4         = 0xE8;
+sfr   B          = 0xF0;
+sfr   P5         = 0xF8;
+#endif
+
+#ifndef __SDCC
+sbit  P0_0         = 0x80;
+sbit  P0_1         = 0x81;
+sbit  P0_2         = 0x82;
+sbit  P0_3         = 0x83;
+sbit  P0_4         = 0x84;
+sbit  P0_5         = 0x85;
+sbit  P0_6         = 0x86;
+sbit  P0_7         = 0x87;
+sbit  IT0          = 0x88;
+sbit  IE0          = 0x89;
+sbit  IT1          = 0x8A;
+sbit  IE1          = 0x8B;
+sbit  TR0          = 0x8C;
+sbit  TF0          = 0x8D;
+sbit  TR1          = 0x8E;
+sbit  TF1          = 0x8F;
+sbit  P1_0         = 0x90;
+sbit  P1_1         = 0x91;
+sbit  P1_2         = 0x92;
+sbit  P1_3         = 0x93;
+sbit  P1_4         = 0x94;
+sbit  P1_5         = 0x95;
+sbit  P1_6         = 0x96;
+sbit  P1_7         = 0x97;
+sbit  RI           = 0x98;
+sbit  TI           = 0x99;
+sbit  RB8          = 0x9A;
+sbit  TB8          = 0x9B;
+sbit  REN          = 0x9C;
+sbit  SM2          = 0x9D;
+sbit  SM1          = 0x9E;
+sbit  SM0          = 0x9F;
+sbit  P2_0         = 0xA0;
+sbit  P2_1         = 0xA1;
+sbit  P2_2         = 0xA2;
+sbit  P2_3         = 0xA3;
+sbit  P2_4         = 0xA4;
+sbit  P2_5         = 0xA5;
+sbit  P2_6         = 0xA6;
+sbit  P2_7         = 0xA7;
+sbit  EX0          = 0xA8;
+sbit  ET0          = 0xA9;
+sbit  EX1          = 0xAA;
+sbit  ET1          = 0xAB;
+sbit  ES           = 0xAC;
+sbit  ET2          = 0xAD;
+sbit  WDT          = 0xAE;
+sbit  EAL          = 0xAF;
+sbit  RXD          = 0xB0;
+sbit  TXD          = 0xB1;
+sbit  INT0         = 0xB2;
+sbit  INT1         = 0xB3;
+sbit  T0           = 0xB4;
+sbit  T1           = 0xB5;
+sbit  WR           = 0xB6;
+sbit  RD           = 0xB7;
+sbit  EADC         = 0xB8;
+sbit  EX2          = 0xB9;
+sbit  EX3          = 0xBA;
+sbit  EX4          = 0xBB;
+sbit  EX5          = 0xBC;
+sbit  EX6          = 0xBD;
+sbit  SWDT         = 0xBE;
+sbit  EXEN2        = 0xBF;
+sbit  IADC         = 0xC0;
+sbit  IEX2         = 0xC1;
+sbit  IEX3         = 0xC2;
+sbit  IEX4         = 0xC3;
+sbit  IEX5         = 0xC4;
+sbit  IEX6         = 0xC5;
+sbit  TF2          = 0xC6;
+sbit  EXF2         = 0xC7;
+sbit  T2I0         = 0xC8;
+sbit  T2I1         = 0xC9;
+sbit  T2CM         = 0xCA;
+sbit  T2R0         = 0xCB;
+sbit  T2R1         = 0xCC;
+sbit  I2FR         = 0xCD;
+sbit  I3FR         = 0xCE;
+sbit  T2PS         = 0xCF;
+sbit  P            = 0xD0;
+sbit  F1           = 0xD1;
+sbit  OV           = 0xD2;
+sbit  RS0          = 0xD3;
+sbit  RS1          = 0xD4;
+sbit  F0           = 0xD5;
+sbit  AC           = 0xD6;
+sbit  CY           = 0xD7;
+sbit  MX0          = 0xD8;
+sbit  MX1          = 0xD9;
+sbit  MX2          = 0xDA;
+sbit  ADM          = 0xDB;
+sbit  BSY          = 0xDC;
+sbit  ADCON_5      = 0xDD;
+sbit  CLK          = 0xDE;
+sbit  BD           = 0xDF;
+sbit  ACC_0        = 0xE0;
+sbit  ACC_1        = 0xE1;
+sbit  ACC_2        = 0xE2;
+sbit  ACC_3        = 0xE3;
+sbit  ACC_4        = 0xE4;
+sbit  ACC_5        = 0xE5;
+sbit  ACC_6        = 0xE6;
+sbit  ACC_7        = 0xE7;
+sbit  P4_0         = 0xE8;
+sbit  P4_1         = 0xE9;
+sbit  P4_2         = 0xEA;
+sbit  P4_3         = 0xEB;
+sbit  P4_4         = 0xEC;
+sbit  P4_5         = 0xED;
+sbit  P4_6         = 0xEE;
+sbit  P4_7         = 0xEF;
+sbit  B_0          = 0xF0;
+sbit  B_1          = 0xF1;
+sbit  B_2          = 0xF2;
+sbit  B_3          = 0xF3;
+sbit  B_4          = 0xF4;
+sbit  B_5          = 0xF5;
+sbit  B_6          = 0xF6;
+sbit  B_7          = 0xF7;
+sbit  P5_0         = 0xF8;
+sbit  P5_1         = 0xF9;
+sbit  P5_2         = 0xFA;
+sbit  P5_3         = 0xFB;
+sbit  P5_4         = 0xFC;
+sbit  P5_5         = 0xFD;
+sbit  P5_6         = 0xFE;
+sbit  P5_7         = 0xFF;
+#endif
+
+/* ----- bit flags, IRAM 0x20-0x26 ------------------------------------ */
+#ifdef __SDCC
+__bit __at (0x00) Req_P4_2_Option_On;
+#else
+sbit  Req_P4_2_Option_On         = 0x00;
+#endif
+#ifdef __SDCC
+__bit __at (0x01) Led_Hand;
+#else
+sbit  Led_Hand                   = 0x01;
+#endif
+#ifdef __SDCC
+__bit __at (0x02) Want_Abluft;
+#else
+sbit  Want_Abluft                = 0x02;
+#endif
+#ifdef __SDCC
+__bit __at (0x03) Want_Heater_ServiceMode;
+#else
+sbit  Want_Heater_ServiceMode    = 0x03;
+#endif
+#ifdef __SDCC
+__bit __at (0x04) Req_P4_4_On;
+#else
+sbit  Req_P4_4_On                = 0x04;
+#endif
+#ifdef __SDCC
+__bit __at (0x05) SteamDemand;
+#else
+sbit  SteamDemand                = 0x05;
+#endif
+#ifdef __SDCC
+__bit __at (0x06) Req_P4_7_Heater_On;
+#else
+sbit  Req_P4_7_Heater_On         = 0x06;
+#endif
+#ifdef __SDCC
+__bit __at (0x07) Led_Temperatur;
+#else
+sbit  Led_Temperatur             = 0x07;
+#endif
+#ifdef __SDCC
+__bit __at (0x08) Tick_1Hz_Blink;
+#else
+sbit  Tick_1Hz_Blink             = 0x08;
+#endif
+#ifdef __SDCC
+__bit __at (0x09) Led_Automatik;
+#else
+sbit  Led_Automatik              = 0x09;
+#endif
+#ifdef __SDCC
+__bit __at (0x0A) Want_Light_Panel;
+#else
+sbit  Want_Light_Panel           = 0x0A;
+#endif
+#ifdef __SDCC
+__bit __at (0x0B) Want_OptionRelay;
+#else
+sbit  Want_OptionRelay           = 0x0B;
+#endif
+#ifdef __SDCC
+__bit __at (0x0C) Led_Raute;
+#else
+sbit  Led_Raute                  = 0x0C;
+#endif
+#ifdef __SDCC
+__bit __at (0x0D) Led_Duft;
+#else
+sbit  Led_Duft                   = 0x0D;
+#endif
+#ifdef __SDCC
+__bit __at (0x0E) Req_P4_0_Pump_On;
+#else
+sbit  Req_P4_0_Pump_On           = 0x0E;
+#endif
+#ifdef __SDCC
+__bit __at (0x0F) Led_Uhrzeit;
+#else
+sbit  Led_Uhrzeit                = 0x0F;
+#endif
+#ifdef __SDCC
+__bit __at (0x10) Req_P4_1_Unused_Off;
+#else
+sbit  Req_P4_1_Unused_Off        = 0x10;
+#endif
+#ifdef __SDCC
+__bit __at (0x11) Req_P4_5_Abluft_Off;
+#else
+sbit  Req_P4_5_Abluft_Off        = 0x11;
+#endif
+#ifdef __SDCC
+__bit __at (0x12) Want_FragrancePump;
+#else
+sbit  Want_FragrancePump         = 0x12;
+#endif
+#ifdef __SDCC
+__bit __at (0x13) Want_P4_4_ServiceMode;
+#else
+sbit  Want_P4_4_ServiceMode      = 0x13;
+#endif
+#ifdef __SDCC
+__bit __at (0x14) Req_P4_6_Steam_Off;
+#else
+sbit  Req_P4_6_Steam_Off         = 0x14;
+#endif
+#ifdef __SDCC
+__bit __at (0x15) In_P3_0_Loopback;
+#else
+sbit  In_P3_0_Loopback           = 0x15;
+#endif
+#ifdef __SDCC
+__bit __at (0x16) Dead_Bit16;
+#else
+sbit  Dead_Bit16                 = 0x16;
+#endif
+#ifdef __SDCC
+__bit __at (0x17) In_ServiceModeSelected;
+#else
+sbit  In_ServiceModeSelected     = 0x17;
+#endif
+#ifdef __SDCC
+__bit __at (0x18) Req_P4_3_Light_Off;
+#else
+sbit  Req_P4_3_Light_Off         = 0x18;
+#endif
+#ifdef __SDCC
+__bit __at (0x19) Req_P4_2_Option_Off;
+#else
+sbit  Req_P4_2_Option_Off        = 0x19;
+#endif
+#ifdef __SDCC
+__bit __at (0x1A) Tick_5s_Alternate;
+#else
+sbit  Tick_5s_Alternate          = 0x1A;
+#endif
+#ifdef __SDCC
+__bit __at (0x1B) Tick_100ms_RepeatPhase;
+#else
+sbit  Tick_100ms_RepeatPhase     = 0x1B;
+#endif
+#ifdef __SDCC
+__bit __at (0x1C) Prog_FragranceEnabled;
+#else
+sbit  Prog_FragranceEnabled      = 0x1C;
+#endif
+#ifdef __SDCC
+__bit __at (0x1D) Tick_25ms;
+#else
+sbit  Tick_25ms                  = 0x1D;
+#endif
+#ifdef __SDCC
+__bit __at (0x1E) Req_P4_4_Off;
+#else
+sbit  Req_P4_4_Off               = 0x1E;
+#endif
+#ifdef __SDCC
+__bit __at (0x1F) Led_Abluft;
+#else
+sbit  Led_Abluft                 = 0x1F;
+#endif
+#ifdef __SDCC
+__bit __at (0x20) Req_P4_7_Heater_Off;
+#else
+sbit  Req_P4_7_Heater_Off        = 0x20;
+#endif
+#ifdef __SDCC
+__bit __at (0x21) Req_P4_1_Unused_On;
+#else
+sbit  Req_P4_1_Unused_On         = 0x21;
+#endif
+#ifdef __SDCC
+__bit __at (0x22) Req_P4_5_Abluft_On;
+#else
+sbit  Req_P4_5_Abluft_On         = 0x22;
+#endif
+#ifdef __SDCC
+__bit __at (0x23) In_ExtLightSwitchToggle;
+#else
+sbit  In_ExtLightSwitchToggle    = 0x23;
+#endif
+#ifdef __SDCC
+__bit __at (0x24) In_P1_0_SafetyChain;
+#else
+sbit  In_P1_0_SafetyChain        = 0x24;
+#endif
+#ifdef __SDCC
+__bit __at (0x25) Req_P4_6_Steam_On;
+#else
+sbit  Req_P4_6_Steam_On          = 0x25;
+#endif
+#ifdef __SDCC
+__bit __at (0x26) Led_Licht;
+#else
+sbit  Led_Licht                  = 0x26;
+#endif
+#ifdef __SDCC
+__bit __at (0x27) Req_P4_3_Light_On;
+#else
+sbit  Req_P4_3_Light_On          = 0x27;
+#endif
+#ifdef __SDCC
+__bit __at (0x28) Req_P4_0_Pump_Off;
+#else
+sbit  Req_P4_0_Pump_Off          = 0x28;
+#endif
+#ifdef __SDCC
+__bit __at (0x29) DuftScreenActive;
+#else
+sbit  DuftScreenActive           = 0x29;
+#endif
+#ifdef __SDCC
+__bit __at (0x2A) Blink_ColonOff;
+#else
+sbit  Blink_ColonOff             = 0x2A;
+#endif
+#ifdef __SDCC
+__bit __at (0x2B) In_P1_2_EdgeState;
+#else
+sbit  In_P1_2_EdgeState          = 0x2B;
+#endif
+#ifdef __SDCC
+__bit __at (0x2C) Heat_HystA;
+#else
+sbit  Heat_HystA                 = 0x2C;
+#endif
+#ifdef __SDCC
+__bit __at (0x2D) Heat_HystB;
+#else
+sbit  Heat_HystB                 = 0x2D;
+#endif
+#ifdef __SDCC
+__bit __at (0x2E) Dead_Bit2E;
+#else
+sbit  Dead_Bit2E                 = 0x2E;
+#endif
+#ifdef __SDCC
+__bit __at (0x2F) ToggleHelper_Result;
+#else
+sbit  ToggleHelper_Result        = 0x2F;
+#endif
+#ifdef __SDCC
+__bit __at (0x30) Scratch_Bool;
+#else
+sbit  Scratch_Bool               = 0x30;
+#endif
+#ifdef __SDCC
+__bit __at (0x31) I2C_SendNackOrBit;
+#else
+sbit  I2C_SendNackOrBit          = 0x31;
+#endif
+#ifdef __SDCC
+__bit __at (0x32) Eep_BitValue;
+#else
+sbit  Eep_BitValue               = 0x32;
+#endif
+#ifdef __SDCC
+__bit __at (0x33) Panel_I2C_BitValue;
+#else
+sbit  Panel_I2C_BitValue         = 0x33;
+#endif
+
+/* ----- internal RAM ------------------------------------------------- */
+#ifdef __SDCC
+__data __at (0x08) unsigned char KeyRepeat_SubCount;
+#else
+data   unsigned char    KeyRepeat_SubCount         _at_ 0x08;
+#endif
+#ifdef __SDCC
+__data __at (0x09) int AutoKeyHold;
+#else
+data   int              AutoKeyHold                _at_ 0x09;
+#endif
+#ifdef __SDCC
+__data __at (0x0B) int PumpDoseCount;
+#else
+data   int              PumpDoseCount              _at_ 0x0B;
+#endif
+#ifdef __SDCC
+__data __at (0x0D) int FragrancePeriod;
+#else
+data   int              FragrancePeriod            _at_ 0x0D;
+#endif
+#ifdef __SDCC
+__data __at (0x0F) unsigned char Dead_Iram0F;
+#else
+data   unsigned char    Dead_Iram0F                _at_ 0x0F;
+#endif
+#ifdef __SDCC
+__data __at (0x10) unsigned char Dead_Iram10;
+#else
+data   unsigned char    Dead_Iram10                _at_ 0x10;
+#endif
+#ifdef __SDCC
+__data __at (0x11) unsigned char Defaults_StepCount;
+#else
+data   unsigned char    Defaults_StepCount         _at_ 0x11;
+#endif
+#ifdef __SDCC
+__data __at (0x12) int AbluftRunOnA;
+#else
+data   int              AbluftRunOnA               _at_ 0x12;
+#endif
+#ifdef __SDCC
+__data __at (0x14) int AbluftRunOnB;
+#else
+data   int              AbluftRunOnB               _at_ 0x14;
+#endif
+#ifdef __SDCC
+__data __at (0x16) unsigned char KeysNew_S21;
+#else
+data   unsigned char    KeysNew_S21                _at_ 0x16;
+#endif
+#ifdef __SDCC
+__data __at (0x17) unsigned char KeysNew_S20;
+#else
+data   unsigned char    KeysNew_S20                _at_ 0x17;
+#endif
+#ifdef __SDCC
+__data __at (0x18) unsigned int KeysStable;
+#else
+data   unsigned int    KeysStable                 _at_ 0x18;
+#endif
+#ifdef __SDCC
+__data __at (0x1A) unsigned int KeysPrev;
+#else
+data   unsigned int    KeysPrev                   _at_ 0x1A;
+#endif
+#ifdef __SDCC
+__data __at (0x1C) unsigned char Dead_Iram1C;
+#else
+data   unsigned char    Dead_Iram1C                _at_ 0x1C;
+#endif
+#ifdef __SDCC
+__data __at (0x1D) unsigned char Dead_Iram1D;
+#else
+data   unsigned char    Dead_Iram1D                _at_ 0x1D;
+#endif
+#ifdef __SDCC
+__data __at (0x1E) unsigned char Dead_Iram1E;
+#else
+data   unsigned char    Dead_Iram1E                _at_ 0x1E;
+#endif
+#ifdef __SDCC
+__data __at (0x1F) unsigned char Dead_Iram1F;
+#else
+data   unsigned char    Dead_Iram1F                _at_ 0x1F;
+#endif
+#ifdef __SDCC
+__data __at (0x27) unsigned char Tick_SubCount;
+#else
+data   unsigned char    Tick_SubCount              _at_ 0x27;
+#endif
+#ifdef __SDCC
+__data __at (0x28) unsigned char Div_1Hz;
+#else
+data   unsigned char    Div_1Hz                    _at_ 0x28;
+#endif
+#ifdef __SDCC
+__data __at (0x29) unsigned char Div_5s;
+#else
+data   unsigned char    Div_5s                     _at_ 0x29;
+#endif
+#ifdef __SDCC
+__data __at (0x2A) unsigned char Div_FastRepeat;
+#else
+data   unsigned char    Div_FastRepeat             _at_ 0x2A;
+#endif
+#ifdef __SDCC
+__data __at (0x2B) unsigned char ServiceMenuIndex;
+#else
+data   unsigned char    ServiceMenuIndex           _at_ 0x2B;
+#endif
+#ifdef __SDCC
+__xdata unsigned char * __data __at (0x2C) Ptr_RtcCtl;
+#else
+xdata  unsigned char * data Ptr_RtcCtl _at_ 0x2C;
+#endif
+#ifdef __SDCC
+__data __at (0x2E) unsigned char RauteLedFlashTimer;
+#else
+data   unsigned char    RauteLedFlashTimer         _at_ 0x2E;
+#endif
+#ifdef __SDCC
+__data __at (0x2F) unsigned char I2C_ShiftScratch;
+#else
+data   unsigned char    I2C_ShiftScratch           _at_ 0x2F;
+#endif
+#ifdef __SDCC
+__data __at (0x30) int Dead_Iram30;
+#else
+data   int              Dead_Iram30                _at_ 0x30;
+#endif
+#ifdef __SDCC
+__data __at (0x32) unsigned char I2C_RxByte;
+#else
+data   unsigned char    I2C_RxByte                 _at_ 0x32;
+#endif
+#ifdef __SDCC
+__xdata unsigned char * __data __at (0x33) Ptr_Setpoint;
+#else
+xdata  unsigned char * data Ptr_Setpoint _at_ 0x33;
+#endif
+#ifdef __SDCC
+__data __at (0x35) int DispValue;
+#else
+data   int              DispValue                  _at_ 0x35;
+#endif
+#ifdef __SDCC
+__xdata unsigned char * __data __at (0x37) Ptr_Nvram0791;
+#else
+xdata  unsigned char * data Ptr_Nvram0791 _at_ 0x37;
+#endif
+#ifdef __SDCC
+__data __at (0x39) unsigned int Keys;
+#else
+data   unsigned int    Keys                       _at_ 0x39;
+#endif
+#ifdef __SDCC
+__xdata unsigned char * __data __at (0x3B) Ptr_RtcMin;
+#else
+xdata  unsigned char * data Ptr_RtcMin _at_ 0x3B;
+#endif
+#ifdef __SDCC
+__xdata unsigned char * __data __at (0x3D) Ptr_RtcHour;
+#else
+xdata  unsigned char * data Ptr_RtcHour _at_ 0x3D;
+#endif
+#ifdef __SDCC
+__xdata unsigned char * __data __at (0x3F) Ptr_RtcMonth;
+#else
+xdata  unsigned char * data Ptr_RtcMonth _at_ 0x3F;
+#endif
+#ifdef __SDCC
+__xdata SteamProgramme * __data __at (0x41) Ptr_Prog;
+#else
+xdata  SteamProgramme * data Ptr_Prog _at_ 0x41;
+#endif
+#ifdef __SDCC
+__xdata unsigned char * __data __at (0x43) Ptr_RtcYear;
+#else
+xdata  unsigned char * data Ptr_RtcYear _at_ 0x43;
+#endif
+#ifdef __SDCC
+__data __at (0x45) unsigned char ErrorCode;
+#else
+data   unsigned char    ErrorCode                  _at_ 0x45;
+#endif
+#ifdef __SDCC
+__data __at (0x46) unsigned char P1_1_DebounceState;
+#else
+data   unsigned char    P1_1_DebounceState         _at_ 0x46;
+#endif
+#ifdef __SDCC
+__data __at (0x47) unsigned char LedMatrixIdx_Row1or2;
+#else
+data   unsigned char    LedMatrixIdx_Row1or2       _at_ 0x47;
+#endif
+#ifdef __SDCC
+__data __at (0x48) unsigned char LedMatrixIdx_Row3;
+#else
+data   unsigned char    LedMatrixIdx_Row3          _at_ 0x48;
+#endif
+#ifdef __SDCC
+__xdata unsigned char * __data __at (0x49) Ptr_RtcDay;
+#else
+xdata  unsigned char * data Ptr_RtcDay _at_ 0x49;
+#endif
+#ifdef __SDCC
+__xdata unsigned char * __data __at (0x4B) Ptr_AutoMode;
+#else
+xdata  unsigned char * data Ptr_AutoMode _at_ 0x4B;
+#endif
+#ifdef __SDCC
+__data __at (0x4D) int Setpoint;
+#else
+data   int              Setpoint                   _at_ 0x4D;
+#endif
+#ifdef __SDCC
+__xdata unsigned char * __data __at (0x4F) Ptr_FragAmount;
+#else
+xdata  unsigned char * data Ptr_FragAmount _at_ 0x4F;
+#endif
+#ifdef __SDCC
+__data __at (0x51) int Temperature;
+#else
+data   int              Temperature                _at_ 0x51;
+#endif
+#ifdef __SDCC
+__data __at (0x53) unsigned char Dead_Iram53;
+#else
+data   unsigned char    Dead_Iram53                _at_ 0x53;
+#endif
+#ifdef __SDCC
+__xdata unsigned char * __data __at (0x54) Ptr_RtcDate;
+#else
+xdata  unsigned char * data Ptr_RtcDate _at_ 0x54;
+#endif
+#ifdef __SDCC
+__xdata unsigned char * __data __at (0x56) Ptr_RtcSec;
+#else
+xdata  unsigned char * data Ptr_RtcSec _at_ 0x56;
+#endif
+#ifdef __SDCC
+__data __at (0x59) unsigned char Dead_Iram59;
+#else
+data   unsigned char    Dead_Iram59                _at_ 0x59;
+#endif
+#ifdef __SDCC
+__data __at (0x5A) unsigned char Panel_I2C_AckBit;
+#else
+data   unsigned char    Panel_I2C_AckBit           _at_ 0x5A;
+#endif
+#ifdef __SDCC
+__data __at (0x5B) int KeyHoldCount;
+#else
+data   int              KeyHoldCount               _at_ 0x5B;
+#endif
+#ifdef __SDCC
+__data __at (0x5E) unsigned char P1_1_Prev;
+#else
+data   unsigned char    P1_1_Prev                  _at_ 0x5E;
+#endif
+#ifdef __SDCC
+__data __at (0x5F) unsigned char P1_1_Last;
+#else
+data   unsigned char    P1_1_Last                  _at_ 0x5F;
+#endif
+#ifdef __SDCC
+__data __at (0x60) unsigned char P3_4_Prev;
+#else
+data   unsigned char    P3_4_Prev                  _at_ 0x60;
+#endif
+#ifdef __SDCC
+__data __at (0x61) unsigned char P3_4_Last;
+#else
+data   unsigned char    P3_4_Last                  _at_ 0x61;
+#endif
+#ifdef __SDCC
+__data __at (0x62) unsigned char P1_0_Prev;
+#else
+data   unsigned char    P1_0_Prev                  _at_ 0x62;
+#endif
+#ifdef __SDCC
+__data __at (0x63) unsigned char P1_0_Last;
+#else
+data   unsigned char    P1_0_Last                  _at_ 0x63;
+#endif
+#ifdef __SDCC
+__data __at (0x64) unsigned char P1_2_Prev;
+#else
+data   unsigned char    P1_2_Prev                  _at_ 0x64;
+#endif
+#ifdef __SDCC
+__data __at (0x65) unsigned char P1_2_Last;
+#else
+data   unsigned char    P1_2_Last                  _at_ 0x65;
+#endif
+#ifdef __SDCC
+__data __at (0x66) int Heat_CycleCount;
+#else
+data   int              Heat_CycleCount            _at_ 0x66;
+#endif
+#ifdef __SDCC
+__data __at (0x68) int Heat_OnTime;
+#else
+data   int              Heat_OnTime                _at_ 0x68;
+#endif
+#ifdef __SDCC
+__data __at (0x6A) int Dead_HeatVar;
+#else
+data   int              Dead_HeatVar               _at_ 0x6A;
+#endif
+#ifdef __SDCC
+__data __at (0x6C) int Heat_Integral;
+#else
+data   int              Heat_Integral              _at_ 0x6C;
+#endif
+#ifdef __SDCC
+__data __at (0x6E) int Heat_Error;
+#else
+data   int              Heat_Error                 _at_ 0x6E;
+#endif
+#ifdef __SDCC
+__data __at (0x70) int Heat_Target;
+#else
+data   int              Heat_Target                _at_ 0x70;
+#endif
+#ifdef __SDCC
+__data __at (0x72) unsigned char ToggleHelper_CountA;
+#else
+data   unsigned char    ToggleHelper_CountA        _at_ 0x72;
+#endif
+#ifdef __SDCC
+__data __at (0x73) unsigned char ToggleHelper_CountB;
+#else
+data   unsigned char    ToggleHelper_CountB        _at_ 0x73;
+#endif
+#ifdef __SDCC
+__data __at (0x74) int Scratch16;
+#else
+data   int              Scratch16                  _at_ 0x74;
+#endif
+#ifdef __SDCC
+__data __at (0x76) unsigned char Scratch76;
+#else
+data   unsigned char    Scratch76                  _at_ 0x76;
+#endif
+#ifdef __SDCC
+__data __at (0x77) unsigned char OverlayGap_77;
+#else
+data   unsigned char    OverlayGap_77              _at_ 0x77;
+#endif
+#ifdef __SDCC
+__data __at (0x78) unsigned char Service_MaxValue;
+#else
+data   unsigned char    Service_MaxValue           _at_ 0x78;
+#endif
+#ifdef __SDCC
+__data __at (0x79) unsigned char OverlayGap_79;
+#else
+data   unsigned char    OverlayGap_79              _at_ 0x79;
+#endif
+#ifdef __SDCC
+__data __at (0x7A) unsigned char OverlayGap_7A;
+#else
+data   unsigned char    OverlayGap_7A              _at_ 0x7A;
+#endif
+#ifdef __SDCC
+__data __at (0x7B) unsigned char Eep_SavedR7;
+#else
+data   unsigned char    Eep_SavedR7                _at_ 0x7B;
+#endif
+#ifdef __SDCC
+__data __at (0x7C) unsigned char Eep_SavedR5;
+#else
+data   unsigned char    Eep_SavedR5                _at_ 0x7C;
+#endif
+
+#ifdef __SDCC
+__data __at (0x58) unsigned char UiState;       /* enum UiStateValue   */
+__data __at (0x5D) unsigned char ScreenNum;     /* enum ScreenNumValue */
+#else
+data   unsigned char     UiState                    _at_ 0x58;   /* enum UiStateValue   */
+data   unsigned char     ScreenNum                  _at_ 0x5D;   /* enum ScreenNumValue */
+#endif
+
+/* ----- external RAM: the M48T02 TimeKeeper -------------------------- */
+#ifdef __SDCC
+__xdata __at (0x0000) unsigned char Relay_Shadow;
+#else
+xdata  unsigned char    Relay_Shadow               _at_ 0x0000;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0001) unsigned char Dead_Xdata0001;
+#else
+xdata  unsigned char    Dead_Xdata0001             _at_ 0x0001;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0005) unsigned char Opt_HashTogglesP4_2;
+#else
+xdata  unsigned char    Opt_HashTogglesP4_2        _at_ 0x0005;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0006) unsigned char Opt_P4_4_Hysteresis;
+#else
+xdata  unsigned char    Opt_P4_4_Hysteresis        _at_ 0x0006;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0007) unsigned char Nvram_ValidFlag;
+#else
+xdata  unsigned char    Nvram_ValidFlag            _at_ 0x0007;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0008) unsigned char Opt_PumpDoseTime;
+#else
+xdata  unsigned char    Opt_PumpDoseTime           _at_ 0x0008;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0009) unsigned char Relay_ShadowInv;
+#else
+xdata  unsigned char    Relay_ShadowInv            _at_ 0x0009;
+#endif
+#ifdef __SDCC
+__xdata __at (0x000A) unsigned char TempCalTrim;
+#else
+xdata  unsigned char    TempCalTrim                _at_ 0x000A;
+#endif
+#ifdef __SDCC
+__xdata __at (0x000B) unsigned char Dead_SkippedServiceParam;
+#else
+xdata  unsigned char    Dead_SkippedServiceParam   _at_ 0x000B;
+#endif
+#ifdef __SDCC
+__xdata __at (0x000C) int Light_TimerA;
+#else
+xdata  int              Light_TimerA               _at_ 0x000C;
+#endif
+#ifdef __SDCC
+__xdata __at (0x000E) int Light_TimerB;
+#else
+xdata  int              Light_TimerB               _at_ 0x000E;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0010) unsigned char Prog_EditIndex;
+#else
+xdata  unsigned char    Prog_EditIndex             _at_ 0x0010;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0011) unsigned char Prog_EditStep;
+#else
+xdata  unsigned char    Prog_EditStep              _at_ 0x0011;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0012) int Setpoint_EditBuf;
+#else
+xdata  int              Setpoint_EditBuf           _at_ 0x0012;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0014) int Clock_EditBuf;
+#else
+xdata  int              Clock_EditBuf              _at_ 0x0014;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0016) int Fragrance_Amount;
+#else
+xdata  int              Fragrance_Amount           _at_ 0x0016;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0018) int Prog_TimeFloor;
+#else
+xdata  int              Prog_TimeFloor             _at_ 0x0018;
+#endif
+#ifdef __SDCC
+__xdata __at (0x001A) int Fragrance_EditBuf;
+#else
+xdata  int              Fragrance_EditBuf          _at_ 0x001A;
+#endif
+#ifdef __SDCC
+__xdata __at (0x001C) unsigned char Disp_Digit[4];
+#else
+xdata  unsigned char    Disp_Digit[4]              _at_ 0x001C;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0020) unsigned char LedByte_Slave22;
+#else
+xdata  unsigned char    LedByte_Slave22            _at_ 0x0020;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0021) unsigned char LedByte_Slave21;
+#else
+xdata  unsigned char    LedByte_Slave21            _at_ 0x0021;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0022) unsigned char LedByte_Slave23;
+#else
+xdata  unsigned char    LedByte_Slave23            _at_ 0x0022;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0023) int Loopback_LowCount;
+#else
+xdata  int              Loopback_LowCount          _at_ 0x0023;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0025) int RunMode;
+#else
+xdata  int              RunMode                    _at_ 0x0025;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0027) int FactoryTest_Step;
+#else
+xdata  int              FactoryTest_Step           _at_ 0x0027;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0029) int Dead_TestCounter;
+#else
+xdata  int              Dead_TestCounter           _at_ 0x0029;
+#endif
+#ifdef __SDCC
+__xdata __at (0x002B) int Loopback_HighCount;
+#else
+xdata  int              Loopback_HighCount         _at_ 0x002B;
+#endif
+#ifdef __SDCC
+__xdata __at (0x002D) int Adc_Accum;
+#else
+xdata  int              Adc_Accum                  _at_ 0x002D;
+#endif
+#ifdef __SDCC
+__xdata __at (0x002F) unsigned char Adc_SampleCount;
+#else
+xdata  unsigned char    Adc_SampleCount            _at_ 0x002F;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0030) int Temp_Linearised;
+#else
+xdata  int              Temp_Linearised            _at_ 0x0030;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0032) int Dead_TempVar;
+#else
+xdata  int              Dead_TempVar               _at_ 0x0032;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0034) unsigned char WriteOnly_TempPrevAsLong;
+#else
+xdata  unsigned char    WriteOnly_TempPrevAsLong   _at_ 0x0034;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0035) unsigned char WriteOnly_TempPrevAsLong_1;
+#else
+xdata  unsigned char    WriteOnly_TempPrevAsLong_1 _at_ 0x0035;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0038) unsigned char NVRAM_UnusedArea;
+#else
+xdata  unsigned char    NVRAM_UnusedArea           _at_ 0x0038;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0790) unsigned char Nvram_AutoModeFlag;
+#else
+xdata  unsigned char    Nvram_AutoModeFlag         _at_ 0x0790;
+#endif
+#ifdef __SDCC
+__xdata __at (0x0791) unsigned char Nvram_AutoModeFlagInv;
+#else
+xdata  unsigned char    Nvram_AutoModeFlagInv      _at_ 0x0791;
+#endif
+#ifdef __SDCC
+__xdata __at (0x07A0) SteamProgramme Nvram_Prog1;
+#else
+xdata  SteamProgramme   Nvram_Prog1                _at_ 0x07A0;
+#endif
+#ifdef __SDCC
+__xdata __at (0x07A5) SteamProgramme Nvram_Prog2;
+#else
+xdata  SteamProgramme   Nvram_Prog2                _at_ 0x07A5;
+#endif
+#ifdef __SDCC
+__xdata __at (0x07AA) SteamProgramme Nvram_Prog3;
+#else
+xdata  SteamProgramme   Nvram_Prog3                _at_ 0x07AA;
+#endif
+#ifdef __SDCC
+__xdata __at (0x07AF) SteamProgramme Nvram_Prog4;
+#else
+xdata  SteamProgramme   Nvram_Prog4                _at_ 0x07AF;
+#endif
+#ifdef __SDCC
+__xdata __at (0x07C0) unsigned int Nvram_FragranceAmount;
+#else
+xdata  unsigned int    Nvram_FragranceAmount      _at_ 0x07C0;
+#endif
+#ifdef __SDCC
+__xdata __at (0x07F0) unsigned int Nvram_Setpoint;
+#else
+xdata  unsigned int    Nvram_Setpoint             _at_ 0x07F0;
+#endif
+#ifdef __SDCC
+__xdata __at (0x07F8) unsigned char Rtc_Control;
+#else
+xdata  unsigned char    Rtc_Control                _at_ 0x07F8;
+#endif
+#ifdef __SDCC
+__xdata __at (0x07F9) unsigned char Rtc_Seconds;
+#else
+xdata  unsigned char    Rtc_Seconds                _at_ 0x07F9;
+#endif
+#ifdef __SDCC
+__xdata __at (0x07FA) unsigned char Rtc_Minutes;
+#else
+xdata  unsigned char    Rtc_Minutes                _at_ 0x07FA;
+#endif
+#ifdef __SDCC
+__xdata __at (0x07FB) unsigned char Rtc_Hours;
+#else
+xdata  unsigned char    Rtc_Hours                  _at_ 0x07FB;
+#endif
+#ifdef __SDCC
+__xdata __at (0x07FC) unsigned char Rtc_Day;
+#else
+xdata  unsigned char    Rtc_Day                    _at_ 0x07FC;
+#endif
+#ifdef __SDCC
+__xdata __at (0x07FD) unsigned char Rtc_Date;
+#else
+xdata  unsigned char    Rtc_Date                   _at_ 0x07FD;
+#endif
+#ifdef __SDCC
+__xdata __at (0x07FE) unsigned char Rtc_Month;
+#else
+xdata  unsigned char    Rtc_Month                  _at_ 0x07FE;
+#endif
+#ifdef __SDCC
+__xdata __at (0x07FF) unsigned char Rtc_Year;
+#else
+xdata  unsigned char    Rtc_Year                   _at_ 0x07FF;
+#endif
 
 /* --------------------------------------------------------------------
  * Enumerated values
@@ -53,425 +1146,19 @@ enum UiStateValue {   /* 1 byte */
     UiState_LoadingDefaults    = 0x07,
     UiState_ErrorDisplay       = 0xFF
 };
-
 /* --------------------------------------------------------------------
- * Special function registers (C515)
+ * Relay flag-pair predicates
+ *
+ * Shared between the output stage, which drives the pins, and the watchdog
+ * check, which verifies the pairs are still complementary before refreshing.
  */
-sfr   P0                         = 0x80;
-sfr   SP                         = 0x81;
-sfr   DPL                        = 0x82;
-sfr   DPH                        = 0x83;
-sfr   rsv_84                     = 0x84;
-sfr   PCON                       = 0x87;
-sfr   TCON                       = 0x88;
-sfr   TMOD                       = 0x89;
-sfr   TL0                        = 0x8A;
-sfr   TL1                        = 0x8B;
-sfr   TH0                        = 0x8C;
-sfr   TH1                        = 0x8D;
-sfr   rsv_8f                     = 0x8F;
-sfr   P1                         = 0x90;
-sfr   rsv_93                     = 0x93;
-sfr   rsv_97                     = 0x97;
-sfr   SCON                       = 0x98;
-sfr   SBUF                       = 0x99;
-sfr   P2                         = 0xA0;
-sfr   rsv_a1                     = 0xA1;
-sfr   rsv_a2                     = 0xA2;
-sfr   rsv_a3                     = 0xA3;
-sfr   rsv_a6                     = 0xA6;
-sfr   rsv_a7                     = 0xA7;
-sfr   IEN0                       = 0xA8;
-sfr   IP0                        = 0xA9;
-sfr   rsv_ae                     = 0xAE;
-sfr   P3                         = 0xB0;
-sfr   SYSCON                     = 0xB1;
-sfr   rsv_b2                     = 0xB2;
-sfr   rsv_b3                     = 0xB3;
-sfr   rsv_b7                     = 0xB7;
-sfr   IEN1                       = 0xB8;
-sfr   IP1                        = 0xB9;
-sfr   rsv_be                     = 0xBE;
-sfr   IRCON                      = 0xC0;
-sfr   CCEN                       = 0xC1;
-sfr   CCL1                       = 0xC2;
-sfr   CCH1                       = 0xC3;
-sfr   CCL2                       = 0xC4;
-sfr   CCH2                       = 0xC5;
-sfr   CCL3                       = 0xC6;
-sfr   CCH3                       = 0xC7;
-sfr   T2CON                      = 0xC8;
-sfr   rsv_c9                     = 0xC9;
-sfr   CRCL                       = 0xCA;
-sfr   CRCH                       = 0xCB;
-sfr   TL2                        = 0xCC;
-sfr   TH2                        = 0xCD;
-sfr   rsv_cf                     = 0xCF;
-sfr   PSW                        = 0xD0;
-sfr   rsv_d1                     = 0xD1;
-sfr   rsv_d2                     = 0xD2;
-sfr   rsv_d4                     = 0xD4;
-sfr   rsv_d5                     = 0xD5;
-sfr   rsv_d7                     = 0xD7;
-sfr   ADCON                      = 0xD8;
-sfr   ADDAT                      = 0xD9;
-sfr   DAPR                       = 0xDA;
-sfr   P6                         = 0xDB;
-sfr   rsv_dc                     = 0xDC;
-sfr   rsv_dd                     = 0xDD;
-sfr   rsv_de                     = 0xDE;
-sfr   rsv_df                     = 0xDF;
-sfr   ACC                        = 0xE0;
-sfr   rsv_e1                     = 0xE1;
-sfr   rsv_e2                     = 0xE2;
-sfr   rsv_e3                     = 0xE3;
-sfr   rsv_e4                     = 0xE4;
-sfr   rsv_e5                     = 0xE5;
-sfr   rsv_e6                     = 0xE6;
-sfr   rsv_e7                     = 0xE7;
-sfr   P4                         = 0xE8;
-sfr   rsv_e9                     = 0xE9;
-sfr   rsv_ea                     = 0xEA;
-sfr   rsv_eb                     = 0xEB;
-sfr   rsv_ec                     = 0xEC;
-sfr   rsv_ed                     = 0xED;
-sfr   rsv_ee                     = 0xEE;
-sfr   B                          = 0xF0;
-sfr   rsv_f1                     = 0xF1;
-sfr   rsv_f2                     = 0xF2;
-sfr   rsv_f3                     = 0xF3;
-sfr   rsv_f4                     = 0xF4;
-sfr   rsv_f5                     = 0xF5;
-sfr   rsv_f6                     = 0xF6;
-sfr   rsv_f7                     = 0xF7;
-sfr   P5                         = 0xF8;
-sfr   rsv_f9                     = 0xF9;
-sfr   rsv_fa                     = 0xFA;
-sfr   rsv_fb                     = 0xFB;
-sfr   rsv_fc                     = 0xFC;
-sfr   rsv_fd                     = 0xFD;
-sfr   rsv_fe                     = 0xFE;
+/* Temp_AcquireAndLinearise parks this in Temperature when the NTC reads
+ * open or shorted. It is 0xFFFF in the image; as a signed 16-bit value
+ * that is -1, which is also why the plausibility window starts at 1. */
+#define TEMP_INVALID            ((int)0xFFFF)
 
-/* --------------------------------------------------------------------
- * Bit-addressable flags, IRAM 0x20-0x26
- */
-sbit  Req_P4_2_Option_On         = 0x00;
-sbit  Led_Hand                   = 0x01;
-sbit  Want_Abluft                = 0x02;
-sbit  Want_Heater_ServiceMode    = 0x03;
-sbit  Req_P4_4_On                = 0x04;
-sbit  SteamDemand                = 0x05;
-sbit  Req_P4_7_Heater_On         = 0x06;
-sbit  Led_Temperatur             = 0x07;
-sbit  Tick_1Hz_Blink             = 0x08;
-sbit  Led_Automatik              = 0x09;
-sbit  Want_Light_Panel           = 0x0A;
-sbit  Want_OptionRelay           = 0x0B;
-sbit  Led_Raute                  = 0x0C;
-sbit  Led_Duft                   = 0x0D;
-sbit  Req_P4_0_Pump_On           = 0x0E;
-sbit  Led_Uhrzeit                = 0x0F;
-sbit  Req_P4_1_Unused_Off        = 0x10;
-sbit  Req_P4_5_Abluft_Off        = 0x11;
-sbit  Want_FragrancePump         = 0x12;
-sbit  Want_P4_4_ServiceMode      = 0x13;
-sbit  Req_P4_6_Steam_Off         = 0x14;
-sbit  In_P3_0_Loopback           = 0x15;
-sbit  Dead_Bit16                 = 0x16;
-sbit  In_ServiceModeSelected     = 0x17;
-sbit  Req_P4_3_Light_Off         = 0x18;
-sbit  Req_P4_2_Option_Off        = 0x19;
-sbit  Tick_5s_Alternate          = 0x1A;
-sbit  Tick_100ms_RepeatPhase     = 0x1B;
-sbit  Prog_FragranceEnabled      = 0x1C;
-sbit  Tick_25ms                  = 0x1D;
-sbit  Req_P4_4_Off               = 0x1E;
-sbit  Led_Abluft                 = 0x1F;
-sbit  Req_P4_7_Heater_Off        = 0x20;
-sbit  Req_P4_1_Unused_On         = 0x21;
-sbit  Req_P4_5_Abluft_On         = 0x22;
-sbit  In_ExtLightSwitchToggle    = 0x23;
-sbit  In_P1_0_SafetyChain        = 0x24;
-sbit  Req_P4_6_Steam_On          = 0x25;
-sbit  Led_Licht                  = 0x26;
-sbit  Req_P4_3_Light_On          = 0x27;
-sbit  Req_P4_0_Pump_Off          = 0x28;
-sbit  DuftScreenActive           = 0x29;
-sbit  Blink_ColonOff             = 0x2A;
-sbit  In_P1_2_EdgeState          = 0x2B;
-sbit  Heat_HystA                 = 0x2C;
-sbit  Heat_HystB                 = 0x2D;
-sbit  Dead_Bit2E                 = 0x2E;
-sbit  ToggleHelper_Result        = 0x2F;
-sbit  Scratch_Bool               = 0x30;
-sbit  I2C_SendNackOrBit          = 0x31;
-sbit  Eep_BitValue               = 0x32;
-sbit  Panel_I2C_BitValue         = 0x33;
-sbit  P0.0                       = 0x80;
-sbit  P0.1                       = 0x81;
-sbit  P0.2                       = 0x82;
-sbit  P0.3                       = 0x83;
-sbit  P0.4                       = 0x84;
-sbit  P0.5                       = 0x85;
-sbit  P0.6                       = 0x86;
-sbit  P0.7                       = 0x87;
-sbit  IT0                        = 0x88;
-sbit  IE0                        = 0x89;
-sbit  IT1                        = 0x8A;
-sbit  IE1                        = 0x8B;
-sbit  TR0                        = 0x8C;
-sbit  TF0                        = 0x8D;
-sbit  TR1                        = 0x8E;
-sbit  TF1                        = 0x8F;
-sbit  P1.0                       = 0x90;
-sbit  P1.1                       = 0x91;
-sbit  P1.2                       = 0x92;
-sbit  P1.3                       = 0x93;
-sbit  P1.4                       = 0x94;
-sbit  P1.5                       = 0x95;
-sbit  P1.6                       = 0x96;
-sbit  P1.7                       = 0x97;
-sbit  RI                         = 0x98;
-sbit  TI                         = 0x99;
-sbit  RB8                        = 0x9A;
-sbit  TB8                        = 0x9B;
-sbit  REN                        = 0x9C;
-sbit  SM2                        = 0x9D;
-sbit  SM1                        = 0x9E;
-sbit  SM0                        = 0x9F;
-sbit  P2.0                       = 0xA0;
-sbit  P2.1                       = 0xA1;
-sbit  P2.2                       = 0xA2;
-sbit  P2.3                       = 0xA3;
-sbit  P2.4                       = 0xA4;
-sbit  P2.5                       = 0xA5;
-sbit  P2.6                       = 0xA6;
-sbit  P2.7                       = 0xA7;
-sbit  EX0                        = 0xA8;
-sbit  ET0                        = 0xA9;
-sbit  EX1                        = 0xAA;
-sbit  ET1                        = 0xAB;
-sbit  ES                         = 0xAC;
-sbit  ET2                        = 0xAD;
-sbit  WDT                        = 0xAE;
-sbit  EAL                        = 0xAF;
-sbit  RXD                        = 0xB0;
-sbit  TXD                        = 0xB1;
-sbit  INT0                       = 0xB2;
-sbit  INT1                       = 0xB3;
-sbit  T0                         = 0xB4;
-sbit  T1                         = 0xB5;
-sbit  WR                         = 0xB6;
-sbit  RD                         = 0xB7;
-sbit  EADC                       = 0xB8;
-sbit  EX2                        = 0xB9;
-sbit  EX3                        = 0xBA;
-sbit  EX4                        = 0xBB;
-sbit  EX5                        = 0xBC;
-sbit  EX6                        = 0xBD;
-sbit  SWDT                       = 0xBE;
-sbit  EXEN2                      = 0xBF;
-sbit  IADC                       = 0xC0;
-sbit  IEX2                       = 0xC1;
-sbit  IEX3                       = 0xC2;
-sbit  IEX4                       = 0xC3;
-sbit  IEX5                       = 0xC4;
-sbit  IEX6                       = 0xC5;
-sbit  TF2                        = 0xC6;
-sbit  EXF2                       = 0xC7;
-sbit  T2I0                       = 0xC8;
-sbit  T2I1                       = 0xC9;
-sbit  T2CM                       = 0xCA;
-sbit  T2R0                       = 0xCB;
-sbit  T2R1                       = 0xCC;
-sbit  I2FR                       = 0xCD;
-sbit  I3FR                       = 0xCE;
-sbit  T2PS                       = 0xCF;
-sbit  P                          = 0xD0;
-sbit  F1                         = 0xD1;
-sbit  OV                         = 0xD2;
-sbit  RS0                        = 0xD3;
-sbit  RS1                        = 0xD4;
-sbit  F0                         = 0xD5;
-sbit  AC                         = 0xD6;
-sbit  CY                         = 0xD7;
-sbit  MX0                        = 0xD8;
-sbit  MX1                        = 0xD9;
-sbit  MX2                        = 0xDA;
-sbit  ADM                        = 0xDB;
-sbit  BSY                        = 0xDC;
-sbit  ADCON_5                    = 0xDD;
-sbit  CLK                        = 0xDE;
-sbit  BD                         = 0xDF;
-sbit  ACC.0                      = 0xE0;
-sbit  ACC.1                      = 0xE1;
-sbit  ACC.2                      = 0xE2;
-sbit  ACC.3                      = 0xE3;
-sbit  ACC.4                      = 0xE4;
-sbit  ACC.5                      = 0xE5;
-sbit  ACC.6                      = 0xE6;
-sbit  ACC.7                      = 0xE7;
-sbit  P4.0                       = 0xE8;
-sbit  P4.1                       = 0xE9;
-sbit  P4.2                       = 0xEA;
-sbit  P4.3                       = 0xEB;
-sbit  P4.4                       = 0xEC;
-sbit  P4.5                       = 0xED;
-sbit  P4.6                       = 0xEE;
-sbit  P4.7                       = 0xEF;
-sbit  B.0                        = 0xF0;
-sbit  B.1                        = 0xF1;
-sbit  B.2                        = 0xF2;
-sbit  B.3                        = 0xF3;
-sbit  B.4                        = 0xF4;
-sbit  B.5                        = 0xF5;
-sbit  B.6                        = 0xF6;
-sbit  B.7                        = 0xF7;
-sbit  P5.0                       = 0xF8;
-sbit  P5.1                       = 0xF9;
-sbit  P5.2                       = 0xFA;
-sbit  P5.3                       = 0xFB;
-sbit  P5.4                       = 0xFC;
-sbit  P5.5                       = 0xFD;
-sbit  P5.6                       = 0xFE;
-sbit  P5.7                       = 0xFF;
-
-/* --------------------------------------------------------------------
- * Internal RAM
- */
-data   unsigned char        KeyRepeat_SubCount         _at_ 0x08;
-data   int                  AutoKeyHold                _at_ 0x09;
-data   int                  PumpDoseCount              _at_ 0x0B;
-data   int                  FragrancePeriod            _at_ 0x0D;
-data   unsigned char        Dead_Iram0F                _at_ 0x0F;
-data   unsigned char        Dead_Iram10                _at_ 0x10;
-data   unsigned char        Defaults_StepCount         _at_ 0x11;
-data   int                  AbluftRunOnA               _at_ 0x12;
-data   int                  AbluftRunOnB               _at_ 0x14;
-data   unsigned char        KeysNew_S21                _at_ 0x16;
-data   unsigned char        KeysNew_S20                _at_ 0x17;
-data   unsigned int         KeysStable                 _at_ 0x18;
-data   unsigned int         KeysPrev                   _at_ 0x1A;
-data   unsigned char        Dead_Iram1C                _at_ 0x1C;
-data   unsigned char        Dead_Iram1D                _at_ 0x1D;
-data   unsigned char        Dead_Iram1E                _at_ 0x1E;
-data   unsigned char        Dead_Iram1F                _at_ 0x1F;
-data   unsigned char        Tick_SubCount              _at_ 0x27;
-data   unsigned char        Div_1Hz                    _at_ 0x28;
-data   unsigned char        Div_5s                     _at_ 0x29;
-data   unsigned char        Div_FastRepeat             _at_ 0x2A;
-data   unsigned char        ServiceMenuIndex           _at_ 0x2B;
-xdata unsigned char * data  Ptr_RtcCtl                 _at_ 0x2C;
-data   unsigned char        RauteLedFlashTimer         _at_ 0x2E;
-data   unsigned char        I2C_ShiftScratch           _at_ 0x2F;
-data   int                  Dead_Iram30                _at_ 0x30;
-data   unsigned char        I2C_RxByte                 _at_ 0x32;
-xdata unsigned char * data  Ptr_Setpoint               _at_ 0x33;
-data   int                  DispValue                  _at_ 0x35;
-xdata unsigned char * data  Ptr_Nvram0791              _at_ 0x37;
-data   unsigned int         Keys                       _at_ 0x39;
-xdata unsigned char * data  Ptr_RtcMin                 _at_ 0x3B;
-xdata unsigned char * data  Ptr_RtcHour                _at_ 0x3D;
-xdata unsigned char * data  Ptr_RtcMonth               _at_ 0x3F;
-xdata unsigned char * data  Ptr_Prog                   _at_ 0x41;
-xdata unsigned char * data  Ptr_RtcYear                _at_ 0x43;
-data   unsigned char        ErrorCode                  _at_ 0x45;
-data   unsigned char        P1_1_DebounceState         _at_ 0x46;
-data   unsigned char        LedMatrixIdx_Row1or2       _at_ 0x47;
-data   unsigned char        LedMatrixIdx_Row3          _at_ 0x48;
-xdata unsigned char * data  Ptr_RtcDay                 _at_ 0x49;
-xdata unsigned char * data  Ptr_AutoMode               _at_ 0x4B;
-data   int                  Setpoint                   _at_ 0x4D;
-xdata unsigned char * data  Ptr_FragAmount             _at_ 0x4F;
-data   int                  Temperature                _at_ 0x51;
-data   unsigned char        Dead_Iram53                _at_ 0x53;
-xdata unsigned char * data  Ptr_RtcDate                _at_ 0x54;
-xdata unsigned char * data  Ptr_RtcSec                 _at_ 0x56;
-data   unsigned char /*UiStateValue*/ UiState                    _at_ 0x58;
-data   unsigned char        Dead_Iram59                _at_ 0x59;
-data   unsigned char        Panel_I2C_AckBit           _at_ 0x5A;
-data   int                  KeyHoldCount               _at_ 0x5B;
-data   unsigned char /*ScreenNumValue*/ ScreenNum                  _at_ 0x5D;
-data   unsigned char        P1_1_Prev                  _at_ 0x5E;
-data   unsigned char        P1_1_Last                  _at_ 0x5F;
-data   unsigned char        P3_4_Prev                  _at_ 0x60;
-data   unsigned char        P3_4_Last                  _at_ 0x61;
-data   unsigned char        P1_0_Prev                  _at_ 0x62;
-data   unsigned char        P1_0_Last                  _at_ 0x63;
-data   unsigned char        P1_2_Prev                  _at_ 0x64;
-data   unsigned char        P1_2_Last                  _at_ 0x65;
-data   int                  Heat_CycleCount            _at_ 0x66;
-data   int                  Heat_OnTime                _at_ 0x68;
-data   int                  Dead_HeatVar               _at_ 0x6A;
-data   int                  Heat_Integral              _at_ 0x6C;
-data   int                  Heat_Error                 _at_ 0x6E;
-data   int                  Heat_Target                _at_ 0x70;
-data   unsigned char        ToggleHelper_CountA        _at_ 0x72;
-data   unsigned char        ToggleHelper_CountB        _at_ 0x73;
-data   int                  Scratch16                  _at_ 0x74;
-data   unsigned char        Scratch76                  _at_ 0x76;
-data   unsigned char        OverlayGap_77              _at_ 0x77;
-data   unsigned char        Service_MaxValue           _at_ 0x78;
-data   unsigned char        OverlayGap_79              _at_ 0x79;
-data   unsigned char        OverlayGap_7A              _at_ 0x7A;
-data   unsigned char        Eep_SavedR7                _at_ 0x7B;
-data   unsigned char        Eep_SavedR5                _at_ 0x7C;
-
-/* --------------------------------------------------------------------
- * External RAM: the M48T02 TimeKeeper, 2 KiB
- */
-xdata  unsigned char        Relay_Shadow               _at_ 0x0000;
-xdata  unsigned char        Dead_Xdata0001             _at_ 0x0001;
-xdata  unsigned char        Opt_HashTogglesP4_2        _at_ 0x0005;
-xdata  unsigned char        Opt_P4_4_Hysteresis        _at_ 0x0006;
-xdata  unsigned char        Nvram_ValidFlag            _at_ 0x0007;
-xdata  unsigned char        Opt_PumpDoseTime           _at_ 0x0008;
-xdata  unsigned char        Relay_ShadowInv            _at_ 0x0009;
-xdata  unsigned char        TempCalTrim                _at_ 0x000A;
-xdata  unsigned char        Dead_SkippedServiceParam   _at_ 0x000B;
-xdata  int                  Light_TimerA               _at_ 0x000C;
-xdata  int                  Light_TimerB               _at_ 0x000E;
-xdata  unsigned char        Prog_EditIndex             _at_ 0x0010;
-xdata  unsigned char        Prog_EditStep              _at_ 0x0011;
-xdata  int                  Setpoint_EditBuf           _at_ 0x0012;
-xdata  int                  Clock_EditBuf              _at_ 0x0014;
-xdata  int                  Fragrance_Amount           _at_ 0x0016;
-xdata  int                  Prog_TimeFloor             _at_ 0x0018;
-xdata  int                  Fragrance_EditBuf          _at_ 0x001A;
-xdata  unsigned char      Disp_Digit[4]              _at_ 0x001C;
-xdata  unsigned char        LedByte_Slave22            _at_ 0x0020;
-xdata  unsigned char        LedByte_Slave21            _at_ 0x0021;
-xdata  unsigned char        LedByte_Slave23            _at_ 0x0022;
-xdata  int                  Loopback_LowCount          _at_ 0x0023;
-xdata  int                  RunMode                    _at_ 0x0025;
-xdata  int                  FactoryTest_Step           _at_ 0x0027;
-xdata  int                  Dead_TestCounter           _at_ 0x0029;
-xdata  int                  Loopback_HighCount         _at_ 0x002B;
-xdata  int                  Adc_Accum                  _at_ 0x002D;
-xdata  unsigned char        Adc_SampleCount            _at_ 0x002F;
-xdata  int                  Temp_Linearised            _at_ 0x0030;
-xdata  int                  Dead_TempVar               _at_ 0x0032;
-xdata  unsigned char        WriteOnly_TempPrevAsLong   _at_ 0x0034;
-xdata  unsigned char        WriteOnly_TempPrevAsLong_1 _at_ 0x0035;
-xdata  unsigned char        NVRAM_UnusedArea           _at_ 0x0038;
-xdata  unsigned char        Nvram_AutoModeFlag         _at_ 0x0790;
-xdata  unsigned char        Nvram_AutoModeFlagInv      _at_ 0x0791;
-xdata  SteamProgramme     Nvram_Prog1                _at_ 0x07A0;
-xdata  SteamProgramme     Nvram_Prog2                _at_ 0x07A5;
-xdata  SteamProgramme     Nvram_Prog3                _at_ 0x07AA;
-xdata  SteamProgramme     Nvram_Prog4                _at_ 0x07AF;
-xdata  unsigned int         Nvram_FragranceAmount      _at_ 0x07C0;
-xdata  unsigned int         Nvram_Setpoint             _at_ 0x07F0;
-xdata  unsigned char        Rtc_Control                _at_ 0x07F8;
-xdata  unsigned char        Rtc_Seconds                _at_ 0x07F9;
-xdata  unsigned char        Rtc_Minutes                _at_ 0x07FA;
-xdata  unsigned char        Rtc_Hours                  _at_ 0x07FB;
-xdata  unsigned char        Rtc_Day                    _at_ 0x07FC;
-xdata  unsigned char        Rtc_Date                   _at_ 0x07FD;
-xdata  unsigned char        Rtc_Month                  _at_ 0x07FE;
-xdata  unsigned char        Rtc_Year                   _at_ 0x07FF;
-
-
+#define RELAY_ON(on, off)       ((on) && !(off))
+#define PAIR_OK(on, off)        ((on) != (off))
 
 /* --------------------------------------------------------------------
  * Key codes
@@ -619,3 +1306,4 @@ void ControlLoop(void);
 void Panel_And_Outputs_Update(void);
 
 #endif /* DGPLUS_H */
+

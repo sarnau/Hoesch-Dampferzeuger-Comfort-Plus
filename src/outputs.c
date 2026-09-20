@@ -21,9 +21,8 @@
 
 /* RECONSTRUCTION: the eight blocks in the image are identical in shape, which
  * is what a macro looks like after expansion. Written out longhand it would be
- * eight hand-copied paragraphs - possible, but the uniformity is total. */
-#define RELAY_ON(on, off)       ((on) && !(off))
-#define PAIR_OK(on, off)        ((on) != (off))   /* used by the watchdog check */
+ * eight hand-copied paragraphs - possible, but the uniformity is total.
+ * RELAY_ON and PAIR_OK live in dgplus.h, shared with the watchdog check. */
 
 #define SHADOW(on, off, mask)                   \
     do {                                        \
@@ -149,7 +148,7 @@ void Out_P4_0_FragrancePump(void)
         Req_P4_0_Pump_On = 1;  Req_P4_0_Pump_Off = 0;
     }
 
-    if (Temperature == 0xFFFF) {
+    if (Temperature == TEMP_INVALID) {
         Req_P4_0_Pump_On = 0;  Req_P4_0_Pump_Off = 1;
     }
 

@@ -81,3 +81,34 @@ It has not been compiled to a byte-identical image and would not produce one.
 Where a behaviour looked like a mistake it was reproduced rather than fixed,
 with a comment - the `/11` divider in `main.c` and the sequential-`if` NTC
 segments in `temperature.c` are the two worth knowing about.
+
+## Building
+
+```
+cd src && make
+```
+
+Needs SDCC (`brew install sdcc`). `make bin` also writes a flat binary.
+
+The sources are written in Keil C51 dialect, which is what the firmware was
+built with. SDCC spells the same concepts differently, so `dgplus.h` emits the
+declarations both ways and selects on `__SDCC`; the two branches describe
+exactly the same memory map. For the SDCC build the SFRs come from its own
+`<mcs51/sab80515.h>`, which agrees with the corrected C515 map on every
+register this firmware touches.
+
+### What the build proves, and what it does not
+
+It compiles clean with no warnings and links into a 32 KiB image with the
+XDATA window over the 2 KiB TimeKeeper, so the reconstruction is well-formed C
+describing a self-consistent program.
+
+| | bytes |
+|---|---|
+| original image | 10128 |
+| SDCC rebuild | 10215 |
+
+Within 1 %. That is a reassuring number, but do not over-read it: SDCC is not
+Keil C51, and equal size is not equal code. It says the reconstruction has
+about the right amount of work in it, not that it would behave identically.
+**This image has not been run and must not be burned into a machine.**

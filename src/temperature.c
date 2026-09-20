@@ -49,7 +49,7 @@ void Temp_AcquireAndLinearise(void)
     Temperature = Temp_Linearised + (signed char)TempCalTrim;
 
     if (Temperature < TEMP_MIN || Temperature > TEMP_MAX) {
-        Temperature = 0xFFFF;           /* the sentinel the output stage tests */
+        Temperature = TEMP_INVALID;     /* the sentinel the output stage tests */
         ErrorCode = ERR_SENSOR;
     } else if (ErrorCode == ERR_SENSOR) {
         ErrorCode = 0;

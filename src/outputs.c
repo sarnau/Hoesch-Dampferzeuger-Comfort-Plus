@@ -23,6 +23,7 @@
  * is what a macro looks like after expansion. Written out longhand it would be
  * eight hand-copied paragraphs - possible, but the uniformity is total. */
 #define RELAY_ON(on, off)       ((on) && !(off))
+#define PAIR_OK(on, off)        ((on) != (off))   /* used by the watchdog check */
 
 #define SHADOW(on, off, mask)                   \
     do {                                        \

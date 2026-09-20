@@ -85,14 +85,14 @@ void Outputs_AllOff(void)
     Led_Abluft     = 0;
     Led_Raute      = 0;
 
-    Req_P4_0_Pump_On   = 0;  Req_P4_0_Pump_Off   = 1;
-    Req_P4_1_Unused_On = 0;  Req_P4_1_Unused_Off = 1;
-    Req_P4_2_Option_On = 0;  Req_P4_2_Option_Off = 1;
-    Req_P4_3_Light_On  = 0;  Req_P4_3_Light_Off  = 1;
-    Req_P4_4_On        = 0;  Req_P4_4_Off        = 1;
-    Req_P4_5_Abluft_On = 0;  Req_P4_5_Abluft_Off = 1;
-    Req_P4_6_Steam_On  = 0;  Req_P4_6_Steam_Off  = 1;
-    Req_P4_7_Heater_On = 0;  Req_P4_7_Heater_Off = 1;
+    RELAY_REQUEST(Req_P4_0_Pump, 0);
+    RELAY_REQUEST(Req_P4_1_Unused, 0);
+    RELAY_REQUEST(Req_P4_2_Option, 0);
+    RELAY_REQUEST(Req_P4_3_Light, 0);
+    RELAY_REQUEST(Req_P4_4, 0);
+    RELAY_REQUEST(Req_P4_5_Abluft, 0);
+    RELAY_REQUEST(Req_P4_6_Steam, 0);
+    RELAY_REQUEST(Req_P4_7_Heater, 0);
 
     Relay_Shadow    = 0xFF;     /* all off */
     Relay_ShadowInv = 0x00;
@@ -104,24 +104,24 @@ void Outputs_AllOff(void)
 void Out_P4_6_SteamEnable(void)
 {
     if (!SteamDemand || TEMP_FAULT()) {
-        Req_P4_6_Steam_On = 0;  Req_P4_6_Steam_Off = 1;
+        RELAY_REQUEST(Req_P4_6_Steam, 0);
     } else {
-        Req_P4_6_Steam_On = 1;  Req_P4_6_Steam_Off = 0;
+        RELAY_REQUEST(Req_P4_6_Steam, 1);
     }
 
     if (Want_Abluft && !TEMP_FAULT()) {
-        Req_P4_5_Abluft_On = 1;  Req_P4_5_Abluft_Off = 0;
+        RELAY_REQUEST(Req_P4_5_Abluft, 1);
     } else {
-        Req_P4_5_Abluft_On = 0;  Req_P4_5_Abluft_Off = 1;
+        RELAY_REQUEST(Req_P4_5_Abluft, 0);
     }
 }
 
 void Out_P4_5_Abluft(void)
 {
     if (Want_Abluft) {
-        Req_P4_5_Abluft_On = 1;  Req_P4_5_Abluft_Off = 0;
+        RELAY_REQUEST(Req_P4_5_Abluft, 1);
     } else {
-        Req_P4_5_Abluft_On = 0;  Req_P4_5_Abluft_Off = 1;
+        RELAY_REQUEST(Req_P4_5_Abluft, 0);
     }
 }
 
@@ -136,9 +136,9 @@ void Out_P4_3_Light(void)
         want = !want;
 
     if (want) {
-        Req_P4_3_Light_On = 1;  Req_P4_3_Light_Off = 0;
+        RELAY_REQUEST(Req_P4_3_Light, 1);
     } else {
-        Req_P4_3_Light_On = 0;  Req_P4_3_Light_Off = 1;
+        RELAY_REQUEST(Req_P4_3_Light, 0);
     }
 }
 
@@ -147,53 +147,61 @@ void Out_P4_3_Light(void)
 void Out_P4_0_FragrancePump(void)
 {
     if (!Want_FragrancePump || !SteamDemand) {
-        Req_P4_0_Pump_On = 0;  Req_P4_0_Pump_Off = 1;
+        RELAY_REQUEST(Req_P4_0_Pump, 0);
     } else {
-        Req_P4_0_Pump_On = 1;  Req_P4_0_Pump_Off = 0;
+        RELAY_REQUEST(Req_P4_0_Pump, 1);
     }
 
     if (Temperature == TEMP_INVALID) {
-        Req_P4_0_Pump_On = 0;  Req_P4_0_Pump_Off = 1;
+        RELAY_REQUEST(Req_P4_0_Pump, 0);
     }
 
     if (DuftScreenActive) {
-        Req_P4_0_Pump_On = 1;  Req_P4_0_Pump_Off = 0;
+        RELAY_REQUEST(Req_P4_0_Pump, 1);
     }
 }
 
 void Out_P4_2_OptionRelay(void)
 {
     if (Want_OptionRelay) {
-        Req_P4_2_Option_On = 1;  Req_P4_2_Option_Off = 0;
+        RELAY_REQUEST(Req_P4_2_Option, 1);
     } else {
-        Req_P4_2_Option_On = 0;  Req_P4_2_Option_Off = 1;
+        RELAY_REQUEST(Req_P4_2_Option, 0);
     }
 }
 
 /* Service mode, past menu index 0x5A: every relay follows its want-flag with
  * no interlocks at all, so the installer can exercise each output. This is the
  * one path that bypasses the conditions above - it is still gated through the
- * same flag pairs and the same watchdog check. */
+ * same flag pairs and the same watchdog check.
+ *
+ * NOTE these six deliberately do NOT use RELAY_REQUEST. The image writes them
+ * the other way round: it computes the OFF bit from the want-flag and then
+ * derives ON by reading the OFF bit back, rather than evaluating the want-flag
+ * twice. That guarantees the pair is complementary even if the source were to
+ * change between the two reads. It is a different idiom from every other
+ * request site in the ROM and it is kept as found - swapping in the macro
+ * compiles to different code, which is how the difference was noticed. */
 void Out_DirectFromFlags(void)
 {
     if (In_ServiceModeSelected && ServiceMenuIndex > 0x5A) {
         Req_P4_7_Heater_Off = !Want_Heater_ServiceMode;
         Req_P4_7_Heater_On  = !Req_P4_7_Heater_Off;
-        Req_P4_6_Steam_Off  = !SteamDemand;
-        Req_P4_6_Steam_On   = !Req_P4_6_Steam_Off;
+        Req_P4_6_Steam_Off = !SteamDemand;
+        Req_P4_6_Steam_On  = !Req_P4_6_Steam_Off;
         Req_P4_5_Abluft_Off = !Want_Abluft;
         Req_P4_5_Abluft_On  = !Req_P4_5_Abluft_Off;
-        Req_P4_4_Off        = !Want_P4_4_ServiceMode;
-        Req_P4_4_On         = !Req_P4_4_Off;
-        Req_P4_3_Light_Off  = !Want_Light_Panel;
-        Req_P4_3_Light_On   = !Req_P4_3_Light_Off;
+        Req_P4_4_Off = !Want_P4_4_ServiceMode;
+        Req_P4_4_On  = !Req_P4_4_Off;
+        Req_P4_3_Light_Off = !Want_Light_Panel;
+        Req_P4_3_Light_On  = !Req_P4_3_Light_Off;
         Req_P4_2_Option_Off = !Want_OptionRelay;
         Req_P4_2_Option_On  = !Req_P4_2_Option_Off;
 
         if (Want_FragrancePump) {
-            Req_P4_0_Pump_On = 1;  Req_P4_0_Pump_Off = 0;
+            RELAY_REQUEST(Req_P4_0_Pump, 1);
         } else {
-            Req_P4_0_Pump_On = 0;  Req_P4_0_Pump_Off = 1;
+            RELAY_REQUEST(Req_P4_0_Pump, 0);
         }
     }
 }

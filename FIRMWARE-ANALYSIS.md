@@ -293,6 +293,32 @@ detected. Whether that was designed or fell out of BL51's allocation order canno
 eight pairs scattered over six bytes would avoid all collisions by chance about a quarter of
 the time. Either way the property holds for this build.
 
+### Two request idioms, not one
+
+Applying a setter macro to the reconstruction turned up a distinction worth
+recording. The ROM writes a relay request in two different ways:
+
+```c
+/* 45 sites - a literal request, ON first */
+Req_P4_6_Steam_On  = 1;
+Req_P4_6_Steam_Off = 0;
+
+/* 6 sites, all in Out_DirectFromFlags - OFF first, ON derived by READING BACK */
+Req_P4_6_Steam_Off = !SteamDemand;
+Req_P4_6_Steam_On  = !Req_P4_6_Steam_Off;
+```
+
+The second form evaluates the want-flag once and then derives the other half
+from the bit it has just written, so the pair is complementary by construction
+even if the source were to change between the two reads. The first evaluates a
+constant twice, which cannot go wrong.
+
+It is one idiom per context, cleanly split - every literal request uses the
+first, every service-mode request uses the second - which is more likely a
+different coding session than a considered decision. But it is observable, and
+substituting a single macro for both changes the compiled output, which is how
+it came to light.
+
 This is textbook Class B design for an appliance that boils water. **Do not defeat it** — and
 in particular, do not "simplify" an output to a single flag, and do not write `P4` from
 anywhere but `Outputs_UpdateP4`. Either change removes the detection and the fail-safe

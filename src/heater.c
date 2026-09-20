@@ -23,7 +23,7 @@ void Heater_Regulate(void)
 {
     if (Req_P4_6_Steam_On && In_P1_0_SafetyChain) {
 
-        Req_P4_4_On = 1;  Req_P4_4_Off = 0;
+        RELAY_REQUEST(Req_P4_4, 1);
 
         if (Heat_CycleCount < HEAT_PERIOD) {
             Heat_CycleCount++;
@@ -56,14 +56,14 @@ void Heater_Regulate(void)
 
         if (Heat_CycleCount > Heat_OnTime ||
             Temperature > Setpoint + OVERSHOOT_STOP) {
-            Req_P4_7_Heater_On = 0;  Req_P4_7_Heater_Off = 1;
+            RELAY_REQUEST(Req_P4_7_Heater, 0);
         } else {
-            Req_P4_7_Heater_On = 1;  Req_P4_7_Heater_Off = 0;
+            RELAY_REQUEST(Req_P4_7_Heater, 1);
         }
 
     } else {
-        Req_P4_4_On        = 0;  Req_P4_4_Off        = 1;
-        Req_P4_7_Heater_On = 0;  Req_P4_7_Heater_Off = 1;
+        RELAY_REQUEST(Req_P4_4, 0);
+        RELAY_REQUEST(Req_P4_7_Heater, 0);
         Heat_CycleCount    = 0;
     }
 
@@ -81,9 +81,9 @@ void Heater_Regulate(void)
         }
 
         if (!Heat_HystA || !Req_P4_6_Steam_On || !In_P1_0_SafetyChain) {
-            Req_P4_4_On = 0;  Req_P4_4_Off = 1;
+            RELAY_REQUEST(Req_P4_4, 0);
         } else {
-            Req_P4_4_On = 1;  Req_P4_4_Off = 0;
+            RELAY_REQUEST(Req_P4_4, 1);
         }
 
         if (!Req_P4_6_Steam_On) {

@@ -163,7 +163,7 @@ void FactoryTest_RelaySequence(void)
         if (P1_2 == 1 && P1_1 == 1 && P1_0 == 0) {
             Outputs_AllOff();
             Outputs_UpdateP4();
-            Req_P4_6_Steam_On = 1; Req_P4_6_Steam_Off = 0;
+            RELAY_REQUEST(Req_P4_6_Steam, 1);
             FactoryTest_Step++;
         }
         break;
@@ -172,7 +172,7 @@ void FactoryTest_RelaySequence(void)
         if (P1_2 == 1 && P1_1 == 0 && P1_0 == 1) {
             Outputs_AllOff();
             Outputs_UpdateP4();
-            Req_P4_5_Abluft_On = 1; Req_P4_5_Abluft_Off = 0;
+            RELAY_REQUEST(Req_P4_5_Abluft, 1);
             FactoryTest_Step++;
         }
         break;
@@ -181,7 +181,7 @@ void FactoryTest_RelaySequence(void)
         if (P1_2 == 0 && P1_1 == 1 && P1_0 == 1) {
             Outputs_AllOff();
             Outputs_UpdateP4();
-            Req_P4_4_On = 1; Req_P4_4_Off = 0;
+            RELAY_REQUEST(Req_P4_4, 1);
             FactoryTest_Step++;
         }
         break;
@@ -190,7 +190,7 @@ void FactoryTest_RelaySequence(void)
         if (P1_2 == 1 && P1_1 == 1 && P1_0 == 0) {
             Outputs_AllOff();
             Outputs_UpdateP4();
-            Req_P4_3_Light_On = 1; Req_P4_3_Light_Off = 0;
+            RELAY_REQUEST(Req_P4_3_Light, 1);
             FactoryTest_Step++;
         }
         break;
@@ -199,7 +199,7 @@ void FactoryTest_RelaySequence(void)
         if (P1_2 == 1 && P1_1 == 0 && P1_0 == 1) {
             Outputs_AllOff();
             Outputs_UpdateP4();
-            Req_P4_2_Option_On = 1; Req_P4_2_Option_Off = 0;
+            RELAY_REQUEST(Req_P4_2_Option, 1);
             FactoryTest_Step++;
         }
         break;
@@ -208,7 +208,7 @@ void FactoryTest_RelaySequence(void)
         if (P1_2 == 0 && P1_1 == 1 && P1_0 == 1) {
             Outputs_AllOff();
             Outputs_UpdateP4();
-            Req_P4_0_Pump_On = 1; Req_P4_0_Pump_Off = 0;
+            RELAY_REQUEST(Req_P4_0_Pump, 1);
             FactoryTest_Step++;
         }
         break;
@@ -217,7 +217,7 @@ void FactoryTest_RelaySequence(void)
         if (P1_2 == 1 && P1_1 == 1 && P1_0 == 0) {
             Outputs_AllOff();
             Outputs_UpdateP4();
-            Req_P4_7_Heater_On = 1; Req_P4_7_Heater_Off = 0;
+            RELAY_REQUEST(Req_P4_7_Heater, 1);
             FactoryTest_Step++;
         }
         break;
@@ -226,13 +226,13 @@ void FactoryTest_RelaySequence(void)
         if (P1_2 == 0 && P1_1 == 1 && P1_0 == 0) {
             Outputs_AllOff();
             Outputs_UpdateP4();
-            Req_P4_6_Steam_On  = 1; Req_P4_6_Steam_Off  = 0;
-            Req_P4_5_Abluft_On = 1; Req_P4_5_Abluft_Off = 0;
-            Req_P4_4_On        = 1; Req_P4_4_Off        = 0;
-            Req_P4_3_Light_On  = 1; Req_P4_3_Light_Off  = 0;
-            Req_P4_2_Option_On = 1; Req_P4_2_Option_Off = 0;
-            Req_P4_0_Pump_On   = 1; Req_P4_0_Pump_Off   = 0;
-            Req_P4_7_Heater_On = 1; Req_P4_7_Heater_Off = 0;
+            RELAY_REQUEST(Req_P4_6_Steam, 1);
+            RELAY_REQUEST(Req_P4_5_Abluft, 1);
+            RELAY_REQUEST(Req_P4_4, 1);
+            RELAY_REQUEST(Req_P4_3_Light, 1);
+            RELAY_REQUEST(Req_P4_2_Option, 1);
+            RELAY_REQUEST(Req_P4_0_Pump, 1);
+            RELAY_REQUEST(Req_P4_7_Heater, 1);
             FactoryTest_Step++;
         }
         break;

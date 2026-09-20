@@ -1204,6 +1204,28 @@ enum UiStateValue {   /* 1 byte */
  * FIRMWARE-ANALYSIS.md), so a whole-byte corruption always breaks a pair
  * instead of flipping it coherently.
  */
+/* RECONSTRUCTION: a setter, so the pair invariant holds by construction
+ * rather than by discipline at every assignment site. The image writes the
+ * two bits separately and there is no evidence either way about whether the
+ * author used a macro here - unlike RELAY_ON and SHADOW, where the total
+ * uniformity of the expansion argues for one. It emits the same two bit
+ * writes in the same order, so the generated code is unchanged.
+ *
+ * Between the two writes the pair is transiently illegal. That is safe here:
+ * the verification runs in the main loop, and the only interrupt is Timer0,
+ * which touches nothing but the tick counter.
+ *
+ * Used at the 45 sites where the image writes a literal request. The six in
+ * Out_DirectFromFlags use a different idiom - OFF from the want-flag, then ON
+ * read back from OFF - and are left alone; see the comment there.
+ *
+ * Verified: substituting the macro at the 45 literal sites leaves the compiled
+ * image byte-for-byte unchanged. */
+#define RELAY_REQUEST(pair, want)   do {    \
+        pair##_On  =  (want);               \
+        pair##_Off = !(want);               \
+    } while (0)
+
 #define RELAY_ON(on, off)       ((on) && !(off))
 #define PAIR_OK(on, off)        ((on) != (off))
 

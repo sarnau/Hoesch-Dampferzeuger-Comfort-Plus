@@ -2100,11 +2100,16 @@ dense-switch form, chosen because the labels are contiguous.
 
 ### Exports
 
-`DgExportC` now emits every enum in the database ahead of the symbol map, as plain constants
-rather than a C enum object — the width of a C enum is implementation-defined, while these
-variables are exactly one byte at a fixed address. Both [`dgplus.h`](decompiled/dgplus.h) and
-[`dgplus-sdcc.h`](decompiled/dgplus-sdcc.h) carry `enum UiStateValue`, and the SDCC self-test
-assigns through it and still compiles clean.
+`DgExportC` now emits every enum in the database ahead of the symbol map. The enumerators are
+emitted as constants while the variables stay `unsigned char` or `unsigned int`, because the
+width of a C enum is implementation-defined and these are exactly one or two bytes at a fixed
+address.
+
+That reaches the reconstruction through [`src/dgplus.h`](src/dgplus.h), which carries the same
+enum and is exercised by the real build in `src/` — 93 functions compiled against it, rather
+than the twenty-line self-test that used to stand in for one. A separate hand-maintained SDCC
+header was removed once `src/dgplus.h` learned to emit both dialects: keeping a third copy of
+the symbol map in sync by hand was a liability, and it had already fallen behind.
 
 ### `ScreenNum` — the display selector
 

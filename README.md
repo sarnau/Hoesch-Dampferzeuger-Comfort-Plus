@@ -24,6 +24,7 @@ hardware, the control logic, the panel protocol and the memory map.
 | `FIRMWARE-ANALYSIS.md` | the analysis |
 | `DG-Plus V3.00- NTC #7F61 12.03.01.bin` | the firmware image |
 | `ghidra_scripts/` | the scripts that reproduce the entire Ghidra annotation pass |
+| `src/` | the firmware reconstructed as readable C, and a Makefile that builds it |
 | `decompiled/dgplus.c` | Ghidra decompilation of all 103 functions, with the analysis comments |
 | `decompiled/dgplus.h` | every named symbol as a Keil C51 declaration — the memory map in one file |
 | `Dampfsauna.gpr`, `Dampfsauna.rep/` | the Ghidra project |
@@ -43,6 +44,11 @@ DgManualXref  DgBoardPhoto  DgCable  DgHardware  DgPanel
 ```
 
 `DgExportC` then regenerates `decompiled/`.
+
+`decompiled/` is machine-generated and is the *evidence*: it is what Ghidra produced, carrying
+every analysis comment. `src/` is the *interpretation* — hand-written C that reads like source
+rather than like decompiler output. Check one against the other; they are not the same kind of
+artefact.
 
 The remaining `Dg*` scripts are read-only reporting tools (`DgCoverage`, `DgDataAudit`,
 `DgIramRefs`, `DgVarSurvey`, `DgRegs`, `DgBlockInfo`, `DgShowXdata`, `DgPtrCheck*`, `DgCheck2`,

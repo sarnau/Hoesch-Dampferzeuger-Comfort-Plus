@@ -400,3 +400,323 @@ void Setpoint_Edit(void)
 
     Setpoint_ClampAndShow();
 }
+
+/* ------------------------------------------------------------------------
+ * Top-level menu
+ *
+ * From the normal display: an arrow tap goes straight to the fragrance
+ * amount, while everything else needs the key held for exactly 2 s. The
+ * comparison is for equality, not "at least", so the menu fires once on the
+ * pass where the hold count reaches 80 and not again.
+ */
+
+static void Key_Uhrzeit_BeginEdit(void)
+{
+    Clock_EditBuf = RTC_GetMinutesSinceMidnight();
+    UiState       = UiState_ClockEdit;
+}
+
+void Key_TopLevelMenu(void)
+{
+    if (Keys == (KEY_EDGE | KEY_UP) || Keys == (KEY_EDGE | KEY_DOWN))
+        UiState = UiState_FragranceAmount;
+
+    if (KeyHoldCount == LONGPRESS_2S) {
+        switch (Keys) {
+        case KEY_TEMPERATUR:
+            Setpoint_BeginEdit();
+            break;
+        case KEY_UHRZEIT:
+            Key_Uhrzeit_BeginEdit();
+            break;
+        case KEY_DUFT:
+            Key_Duft_BeginAmountEdit();
+            break;
+        case KEY_RAUTE | KEY_DOWN | KEY_UP:     /* 0x8C, the reset combination */
+            UiState = UiState_LoadingDefaults;
+            break;
+        case KEY_AUTOMATIK:
+            Key_Automatik_EnterProgramming();
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+/* ------------------------------------------------------------------------
+ * Fragrance amount - UiState_FragranceAmount
+ *
+ * The stored value is the COMPLEMENT of the dose the user sees: the display
+ * shows 100 - value, so the UP arrow, which SUBTRACTS, raises the number on
+ * the panel. That matches the manual's "linke Pfeil-Taste eine hoehere
+ * Foerdermenge".
+ *
+ * There is deliberately no '#' confirmation - the value is written to NVRAM
+ * after 5 s of inactivity, exactly as the manual describes.
+ */
+
+#define FRAGRANCE_STEP  5
+
+void Fragrance_ClampAndShow(void)
+{
+    /* clamped with a bias of 10 and then unbiased, which holds the stored
+     * value to 1..99 while keeping the arithmetic unsigned */
+    Fragrance_EditBuf += 10;
+    if (Fragrance_EditBuf >= 109) Fragrance_EditBuf = 109;
+    if (Fragrance_EditBuf <   12) Fragrance_EditBuf = 11;
+    Fragrance_EditBuf -= 10;
+
+    DispValue = 100 - Fragrance_EditBuf;
+    ScreenNum = ScreenNum_ValueBlink;
+}
+
+void Fragrance_Plus1(void)
+{
+    Fragrance_EditBuf++;
+    Fragrance_ClampAndShow();
+}
+
+void Fragrance_Minus1(void)
+{
+    Fragrance_EditBuf--;
+    Fragrance_ClampAndShow();
+}
+
+void Fragrance_AmountEdit(void)
+{
+    Want_FragrancePump = 0;
+
+    switch (Keys) {
+
+    case KEY_EDGE | KEY_UP:                 /* raises the displayed dose */
+        Fragrance_Minus1();
+        break;
+
+    case KEY_EDGE | KEY_DOWN:
+        Fragrance_Plus1();
+        break;
+
+    case KEY_UP:
+        Key_FastRepeatTick();
+        if (Scratch_Bool)
+            Fragrance_EditBuf -= FRAGRANCE_STEP;
+        Fragrance_ClampAndShow();
+        break;
+
+    case KEY_DOWN:
+        Key_FastRepeatTick();
+        if (Scratch_Bool)
+            Fragrance_EditBuf += FRAGRANCE_STEP;
+        Fragrance_ClampAndShow();
+        break;
+
+    case KEY_NONE:                          /* 5 s of silence saves it */
+        if (KeyHoldCount > AUTOSAVE_5S) {
+            Nvram_FragranceAmount = Fragrance_EditBuf;
+            UiState               = UiState_Normal;
+        }
+        Fragrance_ClampAndShow();
+        break;
+
+    default:
+        Fragrance_ClampAndShow();
+        break;
+    }
+}
+
+/* ------------------------------------------------------------------------
+ * Programme editor - UiState_ProgrammeEdit
+ *
+ * Four programmes, each edited in three steps: ON time, OFF time, fragrance.
+ * Prog_EditStep selects which, and also selects which row of the 4 x 3 LED
+ * matrix blinks - top for the ON time, middle for the OFF time, bottom for
+ * fragrance, exactly as the manual describes.
+ *
+ * Prog_TimeFloor is what makes overlapping programmes impossible. It is the
+ * earliest time the value being edited may take, and it ratchets forward:
+ *      entering programming      floor = 0
+ *      '#' on an ON time         floor = that ON time
+ *      '#' on the fragrance      floor = that OFF time, then the next
+ *                                programme starts from there
+ * Each editor snaps its value back to the floor if it is below it, or if it
+ * has run past midnight - so times cannot wrap round the end of the day.
+ *
+ * Unlike the clock, the down arrow here steps 15 minutes rather than one, and
+ * still keeps the value inside the hour it started in.
+ */
+
+#define MINUTES_IN_DAY  1440
+#define PROG_STEP_HOUR  60
+#define PROG_STEP_MIN   15
+
+/* add step, and undo the carry if it rolled into the next hour */
+static void Prog_AddWithinHour(unsigned int xdata *value, unsigned int step)
+{
+    unsigned char hourBefore, hourAfter;
+
+    hourBefore = *value / 60;
+    *value += step;
+    hourAfter  = *value / 60;
+
+    if (hourAfter > hourBefore)
+        *value -= 60;
+}
+
+static void Prog_ClampToFloor(unsigned int xdata *value)
+{
+    if (*value > MINUTES_IN_DAY || *value < Prog_TimeFloor)
+        *value = Prog_TimeFloor;
+}
+
+void Prog_EditOnTime(void)
+{
+    switch (Keys) {
+
+    case KEY_EDGE | KEY_UP:
+        Ptr_Prog->on_time += PROG_STEP_HOUR;
+        break;
+
+    case KEY_EDGE | KEY_DOWN:
+        Prog_AddWithinHour(&Ptr_Prog->on_time, PROG_STEP_MIN);
+        break;
+
+    case KEY_EDGE | KEY_RAUTE:              /* accept, move to the OFF time */
+        Prog_TimeFloor     = Ptr_Prog->on_time;
+        Prog_EditStep      = 0;
+        RauteLedFlashTimer = 40;
+        break;
+
+    case KEY_UP:
+        Key_FastRepeatTick();
+        if (Scratch_Bool)
+            Ptr_Prog->on_time += PROG_STEP_HOUR;
+        break;
+
+    case KEY_DOWN:
+        Key_FastRepeatTick();
+        if (Scratch_Bool)
+            Prog_AddWithinHour(&Ptr_Prog->on_time, PROG_STEP_MIN);
+        break;
+
+    default:
+        break;
+    }
+
+    Prog_ClampToFloor(&Ptr_Prog->on_time);
+}
+
+void Prog_EditOffTime(void)
+{
+    switch (Keys) {
+
+    case KEY_EDGE | KEY_UP:
+        Ptr_Prog->off_time += PROG_STEP_HOUR;
+        break;
+
+    case KEY_EDGE | KEY_DOWN:
+        Prog_AddWithinHour(&Ptr_Prog->off_time, PROG_STEP_MIN);
+        break;
+
+    case KEY_EDGE | KEY_RAUTE:              /* accept, move to the fragrance */
+        Prog_EditStep      = 2;
+        RauteLedFlashTimer = 40;
+        break;
+
+    case KEY_UP:
+        Key_FastRepeatTick();
+        if (Scratch_Bool)
+            Ptr_Prog->off_time += PROG_STEP_HOUR;
+        break;
+
+    case KEY_DOWN:
+        Key_FastRepeatTick();
+        if (Scratch_Bool)
+            Prog_AddWithinHour(&Ptr_Prog->off_time, PROG_STEP_MIN);
+        break;
+
+    default:
+        break;
+    }
+
+    Prog_ClampToFloor(&Ptr_Prog->off_time);
+}
+
+void Prog_EditFragrance(void)
+{
+    switch (Keys) {
+
+    case KEY_EDGE | KEY_DUFT:               /* toggle it for this programme */
+        Ptr_Prog->fragrance = (Ptr_Prog->fragrance == 0);
+        break;
+
+    case KEY_EDGE | KEY_RAUTE:              /* accept, go to the next one */
+        if (Prog_EditIndex >= 4) {
+            UiState = UiState_Normal;
+        } else {
+            Prog_TimeFloor = Ptr_Prog->off_time;
+            Prog_EditIndex++;
+            Ptr_Prog++;
+            Prog_EditStep = 1;
+        }
+        RauteLedFlashTimer = 40;
+        break;
+
+    default:
+        break;
+    }
+}
+
+/* Runs once per pass while programming. Paints the matrix row for whichever
+ * step is active, then calls that step's editor.
+ *
+ * The "+ 4" on the row index is what moves the OFF-time indicator into the
+ * upper nibble of the LED byte, i.e. into row 2 of the matrix - one decoder
+ * table serving two rows. Both indices are cleared on alternate halves of the
+ * 1 Hz flag, which is what makes the selected LED blink. */
+void Prog_DriveMatrixAndDispatch(void)
+{
+    Led_Automatik        = Tick_1Hz_Blink;
+    LedMatrixIdx_Row3    = 0;
+    Led_Duft             = 0;
+    Led_Hand             = 0;
+    LedMatrixIdx_Row1or2 = 0;
+    ScreenNum            = ScreenNum_ClockBlink;
+
+    Led_Raute = (RauteLedFlashTimer != 0);
+    if (Led_Raute)
+        RauteLedFlashTimer--;
+
+    switch (Prog_EditStep) {
+
+    case 1:                                         /* ON time, row 1 */
+        DispValue            = Ptr_Prog->on_time;
+        LedMatrixIdx_Row1or2 = Prog_EditIndex;
+        Prog_EditOnTime();
+        break;
+
+    case 0:                                         /* OFF time, row 2 */
+        DispValue            = Ptr_Prog->off_time;
+        LedMatrixIdx_Row1or2 = Prog_EditIndex + 4;
+        Prog_EditOffTime();
+        break;
+
+    case 2:                                         /* fragrance, row 3 */
+        if (Ptr_Prog->fragrance == 1)
+            ScreenNum = ScreenNum_ProgFragranceOn;
+        else if (Ptr_Prog->fragrance == 0)
+            ScreenNum = ScreenNum_ProgFragranceOff;
+        Led_Duft          = Tick_1Hz_Blink;
+        LedMatrixIdx_Row3 = Prog_EditIndex;
+        Prog_EditFragrance();
+        break;
+
+    default:
+        break;
+    }
+
+    if (!Tick_1Hz_Blink) {
+        LedMatrixIdx_Row1or2 = 0;
+        LedMatrixIdx_Row3    = 0;
+    }
+}

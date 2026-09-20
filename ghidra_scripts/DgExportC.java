@@ -25,6 +25,28 @@ public class DgExportC extends GhidraScript {
         h.println(" * Generated from the Ghidra database - not compiled or tested.");
         h.println(" */");
         h.println();
+        // enums defined in the database, so the header carries the symbolic values
+        h.println("/* --------------------------------------------------------------------");
+        h.println(" * Enumerated values");
+        h.println(" *");
+        h.println(" * Declared as plain constants rather than a C enum object, because the");
+        h.println(" * width of an enum is implementation-defined and these variables are");
+        h.println(" * exactly one byte at a fixed address.");
+        h.println(" */");
+        java.util.Iterator<ghidra.program.model.data.DataType> dts =
+            currentProgram.getDataTypeManager().getAllDataTypes();
+        while (dts.hasNext()) {
+            ghidra.program.model.data.DataType d = dts.next();
+            if (!(d instanceof ghidra.program.model.data.Enum)) continue;
+            ghidra.program.model.data.Enum en = (ghidra.program.model.data.Enum) d;
+            h.println("enum " + en.getName() + "Value {   /* " + en.getLength() + " byte */");
+            String[] ns = en.getNames();
+            for (int k = 0; k < ns.length; k++)
+                h.println(String.format("    %-26s = 0x%02X%s", ns[k], en.getValue(ns[k]),
+                          k < ns.length-1 ? "," : ""));
+            h.println("};");
+            h.println();
+        }
         emit(h, "SFR",    "sfr",  "0x%02X", "Special function registers (C515)");
         emit(h, "BITS",   "sbit", "0x%02X", "Bit-addressable flags, IRAM 0x20-0x26");
         emit(h, "INTMEM", "data", "0x%02X", "Internal RAM");
@@ -88,7 +110,9 @@ public class DgExportC extends GhidraScript {
                 DataType t = dt.getDataType();
                 int len = dt.getLength();
                 String tn = t.getName();
-                if (tn.startsWith("undefined")) ty = "unsigned char";
+                if (t instanceof ghidra.program.model.data.Enum)
+                    ty = "unsigned char /*" + tn + "Value*/";
+                else if (tn.startsWith("undefined")) ty = "unsigned char";
                 else if (len == 2) ty = tn.equals("short") ? "int" : (tn.contains("ptr") ? "void * /*xdata*/" : "unsigned int");
                 else if (len > 2) ty = tn + " /*" + len + " bytes*/";
                 else ty = "unsigned char";

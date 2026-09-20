@@ -178,14 +178,14 @@ void NVRAM_ValidateAll(void)
   } while (cVar6 != '\x05');
   Scratch_Bool = Scratch16._0_1_ < 5U - ((((byte)Scratch16 < 0xa1) << 7) >> 7) & Scratch_Bool;
   if (-1 < (char)((Scratch_Bool ^ 1) << 7)) {
-    UiState = 1;
+    UiState = UiState_Normal;
     Nvram_ValidFlag = 1;
     return;
   }
   Nvram_AutoModeFlag = 0;
   Nvram_AutoModeFlagInv = 1;
   Nvram_ValidFlag = 0xff;
-  UiState = 7;
+  UiState = UiState_LoadingDefaults;
   ErrorCode = 6;
   return;
 }
@@ -214,11 +214,11 @@ void RTC_CheckValid_SetF06(void)
     *(undefined1 *)CONCAT11(Ptr_AutoMode._0_1_,Ptr_AutoMode._1_1_) = 0;
     *(undefined1 *)CONCAT11(Ptr_Nvram0791._0_1_,Ptr_Nvram0791._1_1_) = 1;
     Nvram_ValidFlag = 0xff;
-    UiState = 7;
+    UiState = UiState_LoadingDefaults;
     ErrorCode = 6;
     return;
   }
-  UiState = 1;
+  UiState = UiState_Normal;
   Nvram_ValidFlag = 1;
   return;
 }
@@ -499,7 +499,7 @@ void RTC_GetMinutesSinceMidnight(void)
              ((CARRY1(hoursBcd,minutesAcc) << 7) >> 7)) -
             ((CARRY1(minutesUnits,minutesTens) << 7) >> 7))) {
     ErrorCode = 6;
-    UiState = 7;
+    UiState = UiState_LoadingDefaults;
     Nvram_ValidFlag = 0xff;
   }
   return;
@@ -579,7 +579,7 @@ void Key_FastRepeatTick(void)
   }
   else {
     KeyRepeat_SubCount = KeyRepeat_SubCount + 1;
-    if ((KeyRepeat_SubCount < 0xb) << 7 < '\0') {
+    if ((KeyRepeat_SubCount < 11) << 7 < 0) {
       Scratch_Bool = 0;
     }
     else {
@@ -736,7 +736,7 @@ void Auto_EvaluateSchedule(void)
         ErrorCode = 3;
         *(undefined1 *)CONCAT11(Ptr_AutoMode._0_1_,Ptr_AutoMode._1_1_) = 0;
         *(undefined1 *)CONCAT11(Ptr_Nvram0791._0_1_,Ptr_Nvram0791._1_1_) = 1;
-        UiState = 0xff;
+        UiState = UiState_ErrorDisplay;
         return;
       }
     }
@@ -918,7 +918,7 @@ void Key_Duft(void)
   }
   if (Keys_S20 == '\0' && Keys_S21 == '\0') {
     DuftScreenActive = 0;
-    UiState = 1;
+    UiState = UiState_Normal;
     Prog_FragranceEnabled = 0;
   }
   return;
@@ -974,10 +974,10 @@ void Fragrance_Plus1(void)
   char cVar1;
   
   cVar1 = Fragrance_EditBuf._1_1_;
-  Fragrance_EditBuf._1_1_ = cVar1 + '\x01';
-  if (cVar1 + '\x01' == '\0') {
+  Fragrance_EditBuf._1_1_ = cVar1 + 1;
+  if (cVar1 + 1 == 0) {
     cVar1 = Fragrance_EditBuf._0_1_;
-    Fragrance_EditBuf._0_1_ = cVar1 + '\x01';
+    Fragrance_EditBuf._0_1_ = cVar1 + 1;
   }
   Fragrance_ClampAndShow();
   return;
@@ -1157,7 +1157,7 @@ void Option_HashKeyTogglesP4_2(void)
   
   cVar1 = Opt_HashTogglesP4_2;
   if (cVar1 == '\x01') {
-    if (((UiState == '\x01') && (Keys_S20 == -0x80)) && (Keys_S21 == -0x80)) {
+    if (((UiState == UiState_Normal) && (Keys_S20 == -0x80)) && (Keys_S21 == -0x80)) {
       Want_OptionRelay = Want_OptionRelay ^ 1;
       return;
     }
@@ -1200,7 +1200,7 @@ void Key_TopLevelMenu(void)
   if ((bVar1 == 0) ||
      ((in_PSW = (Keys_S20 < 8) << 7, Keys_S20 == 8 &&
       (in_PSW = (Keys_S21 < 0x80) << 7, Keys_S21 == 0x80)))) {
-    UiState = 5;
+    UiState = UiState_FragranceAmount;
   }
   if ((char)KeyHoldCount == 'P' && KeyHoldCount._0_1_ == '\0') {
     cVar2 = Keil_SwitchDispatch16(Keys_S20,Keys_S21);
@@ -1234,7 +1234,7 @@ void Setpoint_BeginEdit(void)
   uVar2 = Nvram_Setpoint._1_1_;
   Setpoint_EditBuf._0_1_ = uVar1;
   Setpoint_EditBuf._1_1_ = uVar2;
-  UiState = 3;
+  UiState = UiState_SetpointEdit;
   return;
 }
 
@@ -1255,7 +1255,7 @@ void Key_Automatik_EnterProgramming(void)
   Prog_EditStep = 1;
   Prog_TimeFloor._0_1_ = 0;
   Prog_TimeFloor._1_1_ = 0;
-  UiState = 4;
+  UiState = UiState_ProgrammeEdit;
   return;
 }
 
@@ -1270,7 +1270,7 @@ void Key_Automatik_EnterProgramming(void)
 void Key_Duft_BeginAmountEdit(void)
 
 {
-  UiState = 6;
+  UiState = UiState_DuftScreen;
   return;
 }
 
@@ -1333,7 +1333,7 @@ void Panel_BuildIndicatorFlags(void)
     Led_Duft = 1;
   }
   if ((RauteLedFlashTimer == '\0') << 7 < '\0') {
-    if ((Want_OptionRelay == '\0') || (UiState != '\x01')) {
+    if ((Want_OptionRelay == '\0') || (UiState != UiState_Normal)) {
       Led_Raute = 0;
     }
     else {
@@ -1447,7 +1447,7 @@ void Clock_Edit(void)
     Clock_WrapAndShow();
     return;
   }
-  UiState = 1;
+  UiState = UiState_Normal;
   Clock_WrapAndShow();
   return;
 }
@@ -1470,7 +1470,7 @@ void Clock_Save(void)
   Scratch_Bool = 0;
   RTC_SetTimeOfDay();
   RauteLedFlashTimer = 0x28;
-  UiState = 1;
+  UiState = UiState_Normal;
   Clock_WrapAndShow();
   return;
 }
@@ -1614,7 +1614,7 @@ void Setpoint_Edit(void)
   nop();
   *in_R0 = *in_R0 + -1;
   if (2U - ((((byte)KeyHoldCount < 0x59) << 7) >> 7) <= KeyHoldCount._0_1_) {
-    UiState = 1;
+    UiState = UiState_Normal;
   }
   bVar3 = Setpoint_EditBuf._1_1_;
   bVar2 = Setpoint_EditBuf._0_1_;
@@ -1837,13 +1837,13 @@ void Prog_EditFragrance(void)
   
   Keil_SwitchDispatch16(Keys_S20,Keys_S21);
   if (Tick_1Hz_Blink == '\0') {
-    if (Led_Uhrzeit != '\x01') goto LAB_CODE_0f43_1;
+    if (Led_Uhrzeit != '\x01') goto code_c0x0f44;
     bVar5 = (byte)((ushort)in_R6R7 >> 8);
     bVar7 = (char)in_R6R7 + 1;
   }
   else {
     Tick_1Hz_Blink = '\0';
-LAB_CODE_0f43_1:
+code_c0x0f44:
     func_0x0caa();
     *in_R1 = *in_R1 + '\x01';
     Keil_Add8To16AtDptr((ushort *)(CONCAT11(Ptr_Prog._0_1_,Ptr_Prog._1_1_) + 2),0,0xf);
@@ -1980,7 +1980,7 @@ void Error_DisplayAndAck(void)
   ScreenNum = 5;
   if ((Keys_S20 == -0x80) && (Keys_S21 == -0x80)) {
     ErrorCode = 0;
-    UiState = 1;
+    UiState = UiState_Normal;
     RauteLedFlashTimer = 0x28;
   }
   return;
@@ -2092,11 +2092,14 @@ void NVRAM_LoadFactoryDefaults(void)
    
    FIRST LINE: if flag 0x17 is set - that is, debounced P3.4 is LOW - control
    goes to Service_MenuStateMachine instead of the normal UI.  P3.4 is
-   therefore the Normal / Service selection on the panel cable (wire 13, green,
-   labelled 'Service' on the wiring diagram).  The same flag gates
+   therefore the Normal / Service selection. NOTE: that is jumper S101 on the
+   base board, NOT a conductor in the panel cable - an earlier revision of
+   this comment wrongly called it wire 13, green.  The same flag gates
    Out_DirectFromFlags, which drives each relay straight from its key flag.
    
-   Otherwise it switches on the UI state IRAM[0x58] (valid 1..7, plus 0xFF):
+   Otherwise it switches on the UI state IRAM[0x58], typed as the enum
+   UiState. It never takes the value 0: the only computed write, at
+   CODE:11ea, copies Nvram_ValidFlag, which only ever holds 1 or 0xFF.
        1    normal display - runs the whole handler chain:
             0x0515, Auto_EvaluateSchedule, Key_Abluft_AndFanRunOn,
             Key_Licht_AndLightTimeout, FragrancePump_DoseTimer,
@@ -2121,12 +2124,12 @@ void Ui_Dispatch(void)
   ToggleHelper_CountA = 0;
   ToggleHelper_CountB = 0;
   ServiceMenuIndex = 0;
-  if (UiState == -1) {
+  if (UiState == UiState_ErrorDisplay) {
     Error_DisplayAndAck();
     return;
   }
   switch(UiState) {
-  case '\x01':
+  case UiState_Normal:
     Key_Automatik_ShortPress();
     Auto_EvaluateSchedule();
     Key_Abluft_AndFanRunOn();
@@ -2136,22 +2139,22 @@ void Ui_Dispatch(void)
     Key_TopLevelMenu();
     Panel_BuildIndicatorFlags();
     return;
-  case '\x02':
+  case UiState_ClockEdit:
     Clock_Edit();
     return;
-  case '\x03':
+  case UiState_SetpointEdit:
     Setpoint_Edit();
     return;
-  case '\x04':
+  case UiState_ProgrammeEdit:
     Prog_DriveMatrixAndDispatch();
     return;
-  case '\x05':
+  case UiState_FragranceAmount:
     Fragrance_AmountEdit();
     return;
-  case '\x06':
+  case UiState_DuftScreen:
     Key_Duft();
     return;
-  case '\a':
+  case UiState_LoadingDefaults:
     NVRAM_LoadFactoryDefaults();
   }
   return;
@@ -2229,7 +2232,11 @@ void Disp_RenderClock_HHMM(void)
    followed by the degree sign.  Division by 100 then 10 then remainder;
    digit 1 gets bit 7 set = the decimal point, and digit 3 is the literal
    segment pattern 0x63 (a+b+f+g), the degree symbol.
-   So 48.0 C shows as '48.0' with the degree sign in the fourth position. */
+   So 48.0 C shows as '48.0' with the degree sign in the fourth position.
+   
+   Confirmed against a photo of the running panel: it shows '30.0' followed by
+   the degree sign, i.e. two digits, the decimal point on digit 1, one decimal,
+   and the literal 0x63 segment pattern in digit 3. */
 
 void Disp_RenderTemperature(void)
 
@@ -3036,7 +3043,31 @@ void Input_Edge_P1_2(void)
 /* Inputs_SampleAll - throttled by main() to run only when the
    XDATA[0x25]/[0x26] counter is zero.  Samples and debounces:
      P1.1 (0x186C)  P1.0 (0x18A0)  P1.2 (0x18B9)  P3.4 (0x1887)
-   plus MAYBE_PanelUpdate-side reads (0x15B8) and 0x23E6. */
+   plus MAYBE_PanelUpdate-side reads (0x15B8) and 0x23E6.
+   
+   AS INSTALLED (terminal strip X111 on the machine this ROM came from):
+     1-2   Pumpe        WIRED brown + black - the fragrance pump IS fitted, so
+                        P4.0 and the Duft / per-programme fragrance path is live
+     3-10  Anzeige 1+2  EMPTY - the second I2C bus has no consumer in this
+                        machine, yet is clocked out regardless
+     11-18 Bedienteil   all 8: weiss braun gruen gelb grau rosa blau rot
+     19-20 Licht        OPEN - so In_ExtLightSwitchToggle is always 0 and
+                        Out_P4_3_Light reduces to Want_Light_Panel. The XOR
+                        branch has never been exercised in this machine.
+     21-22 Muenz        bridged by a red SHORTING LINK - see below
+     23-24 Wasser       wired - P1.0
+     25-26 Temperatur   wired - the NTC
+   
+   THE MUENZ LINK IS WHY THIS MACHINE MAKES STEAM. P1.1 is a level enable, not
+   a toggle: with the contact open Input_Debounce_P1_1 never lifts IRAM[0x46]
+   off 0, and Auto_EvaluateSchedule opens with
+       if (P1_1_DebounceState == 0) SteamDemand = 0;
+   so an open Muenz pair forces steam demand to zero every pass, in auto and in
+   manual mode alike. Bridging 21-22 is the standard way of commissioning the
+   unit without a coin timer. It is also the ideal external steam interface:
+   replace the link with a relay contact and closed = normal operation,
+   open = steam inhibited upstream of the scheduler, with the whole
+   Outputs_UpdateP4 safety scheme left untouched. */
 
 void Inputs_SampleAll(void)
 
@@ -3330,7 +3361,23 @@ void Out_P4_2_OptionRelay(void)
    unit (Artikel-Nr. 122425), NOT from the microcontroller. So no P4 bit is the
    water valve, which makes P4.4 = K103 Zuluft the better reading: it is held on
    for exactly as long as the regulator runs, which is what a supply-air blower
-   should do. */
+   should do.
+   
+   The complete heater power path, and where this code sits in it:
+       P4.7 -> 74HCT540 -> ULN2003A -> K101 'Dampf' -> X101
+            -> STB 135 C safety limiter -> Heizschuetz (contactor)
+            -> L1/L2/L3 through the Leistungsmodul -> L1US/L2US/L3US
+            -> Heizstaebe
+   The Leistungsmodul (Artikel-Nr. 136053) carries the heater current and is an
+   ACTIVE stage: three Sharp S21ME4 photo-triac / solid-state relays, V211, V221
+   and V231, one per phase, each with an S10K625 varistor, an X2 film capacitor
+   and resistor forming a snubber, and a 10 nF Y2 capacitor. Its terminals are
+   silkscreened L1_EIN / L1_AUS and so on - EIN in, AUS out - which is what the
+   wiring diagram renders as 'L1US'.
+   
+   It still has NO connection to the microcontroller. The firmware's only
+   influence on the heating is P4.7, time-proportional over a 10 s period, in
+   series with an STB 135 C limiter it can neither observe nor override. */
 
 void Heater_Regulate(void)
 

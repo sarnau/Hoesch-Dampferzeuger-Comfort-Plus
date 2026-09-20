@@ -26,6 +26,7 @@ void probe(void)
     SteamDemand = 1;                 /* bit-addressable IRAM flag      */
     Req_P4_7_Heater_On = 0;
     Setpoint = 300;                  /* IRAM int                       */
+    UiState = UiState_SetpointEdit;  /* enumerated screen selector     */
     Ptr_RtcCtl = &Rtc_Control;       /* IRAM pointer into xdata        */
     Temp_Linearised = 0;             /* XDATA int                      */
     Disp_Digit[3] = 0x63;            /* XDATA array                    */

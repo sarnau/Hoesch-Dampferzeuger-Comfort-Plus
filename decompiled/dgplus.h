@@ -7,6 +7,24 @@
  */
 
 /* --------------------------------------------------------------------
+ * Enumerated values
+ *
+ * Declared as plain constants rather than a C enum object, because the
+ * width of an enum is implementation-defined and these variables are
+ * exactly one byte at a fixed address.
+ */
+enum UiStateValue {   /* 1 byte */
+    UiState_Normal             = 0x01,
+    UiState_ClockEdit          = 0x02,
+    UiState_SetpointEdit       = 0x03,
+    UiState_ProgrammeEdit      = 0x04,
+    UiState_FragranceAmount    = 0x05,
+    UiState_DuftScreen         = 0x06,
+    UiState_LoadingDefaults    = 0x07,
+    UiState_ErrorDisplay       = 0xFF
+};
+
+/* --------------------------------------------------------------------
  * Special function registers (C515)
  */
 sfr   P0                         = 0x80;
@@ -342,7 +360,7 @@ data   int                  Temperature                _at_ 0x51;
 data   unsigned char        Dead_Iram53                _at_ 0x53;
 data   void * /*xdata*/     Ptr_RtcDate                _at_ 0x54;
 data   void * /*xdata*/     Ptr_RtcSec                 _at_ 0x56;
-data   unsigned char        UiState                    _at_ 0x58;
+data   unsigned char /*UiStateValue*/ UiState                    _at_ 0x58;
 data   unsigned char        Dead_Iram59                _at_ 0x59;
 data   unsigned char        Panel_I2C_AckBit           _at_ 0x5A;
 data   int                  KeyHoldCount               _at_ 0x5B;

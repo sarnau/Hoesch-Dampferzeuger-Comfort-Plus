@@ -1850,3 +1850,49 @@ four as `FUN_CODE_*`. They are not wrong exactly (a case body inherits the origi
 return address, so it does behave like a tail call, and ten such bodies are already functions
 by deliberate choice), but it is an unrequested model change that moves the function count.
 `DgRevertAutoFuncs.java` puts them back to labels.
+
+## 30. `UiState` as an enum
+
+IRAM `0x58` is the screen selector, and it is now a 1-byte Ghidra enum, `/Dampfsauna/UiState`,
+applied to the variable and equated onto all 20 immediates that touch it.
+
+| value | name | screen |
+|---|---|---|
+| `0x01` | `UiState_Normal` | normal display; the whole handler chain runs |
+| `0x02` | `UiState_ClockEdit` | `Clock_Edit` — the Uhrzeit key |
+| `0x03` | `UiState_SetpointEdit` | `Setpoint_Edit` — the Temperatur key |
+| `0x04` | `UiState_ProgrammeEdit` | `Prog_DriveMatrixAndDispatch` — the Automatik key |
+| `0x05` | `UiState_FragranceAmount` | `Fragrance_AmountEdit` |
+| `0x06` | `UiState_DuftScreen` | `Key_Duft` |
+| `0x07` | `UiState_LoadingDefaults` | `NVRAM_LoadFactoryDefaults` — error F:06, or the `0x8C` combo |
+| `0xFF` | `UiState_ErrorDisplay` | `Error_DisplayAndAck` — error F:03 |
+
+### The set is closed — 0 never occurs
+
+Eighteen sites write a literal, covering every value above. The nineteenth, at `CODE:11ea`,
+is computed: `MOV DPTR,#0x7 ; MOVX A,@DPTR ; MOV 0x58,A`, i.e. `UiState = Nvram_ValidFlag`.
+That looked like it could introduce a value outside the table, but `Nvram_ValidFlag` is only
+ever assigned `1` or `0xFF` — six sites, all literal. So the computed write yields
+`UiState_Normal` or `UiState_ErrorDisplay` and nothing else, and **`UiState` never takes the
+value 0**, which matters because `Ui_Dispatch` has no case for 0 and would silently do nothing.
+
+That also reveals what `Nvram_ValidFlag` really is. It is not merely a validity flag: across
+the 120-tick `NVRAM_LoadFactoryDefaults` sequence it holds the state to **resume into** when
+the load finishes — `0xFF` to show the error, `1` to return to the normal screen — and is then
+reset to `1`. The pairs are kept in step at every site (`UiState = 7` alongside
+`Nvram_ValidFlag = 0xFF`).
+
+### How the dispatch is implemented
+
+`Ui_Dispatch` @`CODE:11f0` does **not** use the Keil switch helpers of §29. It tests `0xFF` with
+`INC A ; JZ`, then `ADD A,#0xFE` to rebase 1..7 onto 0..6, range-checks with `CJNE`/`JNC`, and
+computes `A*3` into a table of seven `LJMP`s at `CODE:1213`. That is the C51 code generator's
+dense-switch form, chosen because the labels are contiguous.
+
+### Exports
+
+`DgExportC` now emits every enum in the database ahead of the symbol map, as plain constants
+rather than a C enum object — the width of a C enum is implementation-defined, while these
+variables are exactly one byte at a fixed address. Both [`dgplus.h`](decompiled/dgplus.h) and
+[`dgplus-sdcc.h`](decompiled/dgplus-sdcc.h) carry `enum UiStateValue`, and the SDCC self-test
+assigns through it and still compiles clean.

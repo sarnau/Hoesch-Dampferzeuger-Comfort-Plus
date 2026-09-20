@@ -42,6 +42,23 @@ SFR(SYSCON, 0xB1);
  * are now rsv_e9..rsv_ee, matching the PCA's high halves at 0xF9-0xFE which
  * were already reserved.  Nothing in the image references any of them. */
 
+/* UI screen selector, the value in UiState (IRAM 0x58).  Declared as plain
+ * constants rather than a C enum object: the width of an enum is
+ * implementation-defined and this variable is exactly one byte at a fixed
+ * address.  Ui_Dispatch tests 0xFF first, then range-checks 1..7.  It never
+ * takes the value 0 - the only computed write copies Nvram_ValidFlag, which
+ * only ever holds 1 or 0xFF. */
+enum UiStateValue {
+    UiState_Normal          = 0x01,   /* the whole handler chain runs */
+    UiState_ClockEdit       = 0x02,
+    UiState_SetpointEdit    = 0x03,
+    UiState_ProgrammeEdit   = 0x04,
+    UiState_FragranceAmount = 0x05,
+    UiState_DuftScreen      = 0x06,
+    UiState_LoadingDefaults = 0x07,
+    UiState_ErrorDisplay    = 0xFF
+};
+
 #define DG_BE16(hi, lo)     (((unsigned int)(hi) << 8) | (unsigned char)(lo))
 #define DG_BE16_HI(v)       ((unsigned char)((v) >> 8))
 #define DG_BE16_LO(v)       ((unsigned char)(v))
@@ -159,7 +176,7 @@ __data __at (0x51) int                  Temperature;
 __data __at (0x53) unsigned char        Dead_Iram53;
 __xdata unsigned char * __data __at (0x54) Ptr_RtcDate;
 __xdata unsigned char * __data __at (0x56) Ptr_RtcSec;
-__data __at (0x58) unsigned char        UiState;
+__data __at (0x58) unsigned char        UiState;   /* enum UiStateValue */
 __data __at (0x59) unsigned char        Dead_Iram59;
 __data __at (0x5A) unsigned char        Panel_I2C_AckBit;
 __data __at (0x5B) int                  KeyHoldCount;

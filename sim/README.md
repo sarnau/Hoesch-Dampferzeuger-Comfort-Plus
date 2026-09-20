@@ -240,8 +240,50 @@ setpoint, let the editor time out, toggle the light, toggle the fan, walk the
 programme editor through all three steps of programme 1, and walk the service
 menu.
 
-### Where it stands
+### Coverage
 
+`make coverage`, or `python3 coverage.py`. It measures how much of the
+**original** firmware the scenarios execute — the question being what fraction
+of the real machine the comparison actually reaches.
+
+uCsim records no hit counts and a breakpoint stops the run, so the simulator is
+driven interactively: a breakpoint on all 93 non-library function entries plus
+the scenario's synchronisation point, each stop read back and resumed, and each
+breakpoint cleared once first hit so the run does not bog down.
+
+    boot with valid NVRAM                   60/93
+    raise the setpoint and save             64/93
+    lower the setpoint past its clamp       63/93
+    toggle the light                        60/93
+    toggle the fan                          60/93
+    programme editor: set programme 1       66/93
+    service menu: walk the items            62/93
+
+    union over all scenarios                71/93  =  76%
+
+**This is per function, which is an optimistic measure.** A function counts as
+covered if it is entered once, whatever branches inside it ran. `Panel_Update`
+counts as covered after one pass, although only one of its twelve screens
+executed; `Outputs_UpdateP4` counts as covered without any relay having been
+switched on. Treat 76% as an upper bound on what has really been compared.
+
+The 22 that never execute fall into coherent groups, which says exactly what
+the scenarios are missing:
+
+| group | functions | needs |
+|---|---|---|
+| clock editor | `Clock_Edit`, `Clock_PlusHour`, `Clock_PlusMinute`, `Clock_Save`, `Clock_WrapAndShow`, `RTC_SetTimeOfDay` | a 2 s hold of Uhrzeit |
+| fragrance editor | `Fragrance_AmountEdit`, `Fragrance_ClampAndShow`, `Fragrance_Plus1`, `Fragrance_Minus1` | an arrow tap from the normal screen |
+| Duft screen | `Key_Duft`, `Key_Duft_BeginAmountEdit` | a 2 s hold of Duft |
+| service parameters | `Service_EditByteParam`, `Service_EditTempTrim`, `Key_ToggleHelper`, `Eep_WriteByteAt` | advancing past service item 0 |
+| fault screen | `Error_DisplayAndAck` | an error code set |
+| factory test | `FactoryTest_RelaySequence` | the P3.1 to P3.0 loopback |
+| defaults loader | `NVRAM_LoadFactoryDefaults` | invalid NVRAM — covered by the blank-NVRAM run in `compare.py`, but not by these scenarios, which all seed a valid one |
+| display renderers | `Disp_ShowDashes`, `Disp_Render4Digit`, `Disp_Render4Digit_BlankLeading` | the screens that use them |
+
+Most of those are a few lines of scenario each.
+
+### Where it stands
     IRAM   42 differ - none unexplained
     XDATA  10 differ - none unexplained
     P4      matches exactly, in every scenario

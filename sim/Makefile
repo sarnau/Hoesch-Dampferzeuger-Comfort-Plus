@@ -7,7 +7,7 @@
 
 ROM  := ../DG-Plus V3.00- NTC #7F61 12.03.01.bin
 
-.PHONY: all compare clean
+.PHONY: all compare coverage clean
 all: orig.hex recon.hex
 
 orig.hex: $(ROM) bin2hex.py
@@ -21,6 +21,10 @@ recon.hex: ../src/build/dgplus.ihx
 
 compare: all
 	python3 compare.py
+	python3 scenario.py
+
+coverage: all
+	python3 coverage.py
 
 clean:
 	rm -f orig.hex recon.hex

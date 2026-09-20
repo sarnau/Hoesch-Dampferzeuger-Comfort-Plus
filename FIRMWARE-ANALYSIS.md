@@ -1558,6 +1558,14 @@ refers to their left/right **positions**, not to their symbols: the left key is 
 the right key is ↓ = decrease. Both the setpoint editor (+5 / −5) and the clock editor
 (hours / minutes) confirm it.
 
+### Confirmed against the running panel
+
+`IMG_3160.JPG` shows the panel in service, displaying **`30.0°`** — two digits, decimal point
+on the second, one decimal, degree sign in the fourth position. Exactly what
+`Disp_RenderTemperature` builds, including the literal `0x63` segment pattern for the degree
+sign. In that photo the Licht and Abluft LEDs are lit and the rest are dark, and the two arrow
+keys visibly have no LED of their own.
+
 ### What a replacement panel needs
 
 A SAA1064 at `0x38`, PCF8574s at `0x20`, `0x21`, `0x22`, `0x23`, all **active low**, behind
@@ -1567,54 +1575,59 @@ the display and all three LED bytes every 25 ms pass, so a replacement has to an
 
 ## 27. The Leistungsmodul (Artikel-Nr. 136053)
 
-Short section, because there is genuinely little in it — and that is the finding.
+**Corrected.** I first read this module from a blurred background shot and an ambiguous
+schematic and concluded it was a passive snubber network. A sharp photo (`IMG_0945.jpeg`) shows
+that is wrong: it is an **active switching stage**.
 
-### Terminals and parts
+### What is actually on the board
 
-From the wiring diagrams on printed pages 13 and 14:
+Silkscreen *Leistungsmodul Id-Nr. 136 053 HOESCH*, label `104 006 08/02`. Three identical
+per-phase sections, each containing:
 
-| | |
-|---|---|
-| inputs | `L1`, `L2`, `L3` |
-| outputs | `L1US`, `L2US`, `L3US` |
-| other | `X201`, a single spade terminal back to the base board |
-| parts | `V201`/`V211`, `V202`/`V221`, `V203`/`V231` — **three identical per-phase groups** |
+| ref | part | |
+|---|---|---|
+| `V211`, `V221`, `V231` | **Sharp `S21ME4`** | photo-triac / solid-state relay, zero-cross |
+| `V202`, `V203`, … | **`S10K625`** | 10 mm varistor, 625 V AC |
+| `C252`, `C253`, … | MKP `X2`, 440 V AC | with `R211`/`R221`/`R231` — an RC snubber |
+| `C254`, `C255`, `C256` | `10n Y2` | interference suppression |
+| `R212`, `R222`, `R232` | | |
 
-The installation photo shows each group as a blue **X2-class film capacitor**, a blue
-**varistor** and a **resistor** — an **RC snubber plus surge suppressor per phase**. (That photo
-is out of focus, since the camera focused on the base board, so treat the component
-identification as likely rather than certain. The topology — three identical sections in the
-phase path — is clear regardless.)
+### `US` resolved
 
-### It is not connected to the microcontroller
+The board silkscreens the terminals **`L1_EIN` / `L1_AUS`**, `L2_EIN` / `L2_AUS`,
+`L3_EIN` / `L3_AUS` — German *ein* in, *aus* out. What the wiring diagram renders as `L1US` is
+simply `L1_AUS` with the underscore lost. Three phases in, three switched phases out.
 
-There is no control line from the base board to the module; `X201` is a power terminal. The
-firmware reaches the heaters only through:
+### What it switches — unresolved
+
+The `S21ME4` is a small photo-triac, rated far below the 6.5 – 26 A per phase that a
+4.5 – 18 kW heater draws, and there are **no power semiconductors and no heatsinks** on the
+board. So the SSRs cannot be carrying the steady heater current on their own. Two readings fit
+the parts present, and I cannot choose between them from photographs:
+
+* a **hybrid switch** — the SSRs bridge the `Heizschütz` contacts only across the make/break
+  transient so the contactor never arcs, with the snubber and varistor absorbing what is left;
+* the SSRs switch something much smaller, such as contactor coils, and the `EIN`/`AUS`
+  labelling refers to the coil feed per phase group.
+
+The first fits the parts better — a zero-cross SSR plus snubber plus varistor across a contact
+is the classic arc-suppression arrangement, and it explains why a device of that rating is
+adequate. Settling it needs a meter on the board, not another photograph.
+
+### It is still nothing to do with the firmware
+
+No control line runs from the base board to the module. The complete chain is:
 
 ```
 P4.7 → 74HCT540 → ULN2003A → K101 "Dampf" → X101
      → STB 135 °C limiter → Heizschütz
-     → L1/L2/L3 through the Leistungsmodul → L1US/L2US/L3US → Heizstäbe
+     → L1/L2/L3 through the Leistungsmodul → L1_AUS/L2_AUS/L3_AUS → Heizstäbe
 ```
 
-So the module's job is to protect the `Heizschütz` contacts from arcing when they break an
-18 kW resistive load, and to suppress the resulting interference. The base board uses the same
-technique on its own outputs — a `220n X2` capacitor and varistors `RX100`–`RX105`.
+So the entire influence of this firmware over 4.5 – 18 kW of heating is **one bit, `P4.7`**,
+time-proportional over a 10 s period, in series with a mechanical limiter it can neither
+observe nor override. No phase control, no soft start, no current feedback. Worth remembering
+before contemplating any change to `Heater_Regulate`.
 
-Two further arguments that it holds nothing programmable or model-specific:
-
-* **The same module serves all four models.** 4500/6000/9000 pair it with base board 136052,
-  the 18000 with 134233 — only the base board changes.
-* **It has no supply connection.** Nothing in it could be active.
-
-### What this means for the firmware
-
-The entire influence of this firmware over 4.5–18 kW of heating is **one bit, `P4.7`**,
-time-proportional over a 10 s period — in series with a mechanical safety limiter it can
-neither observe nor override. There is no phase control, no soft start and no current
-feedback. Worth keeping in mind before contemplating any change to `Heater_Regulate`: the
-firmware cannot modulate power, only duty cycle, and the STB is the only thing standing behind
-it.
-
-I could not determine what the suffix **`US`** abbreviates. Functionally the `xUS` terminals are
-the switched phase outputs feeding the heating elements.
+The same module serves all four models — 4500/6000/9000 with base board 136052, the 18000 with
+134233 — so whatever it does, it does identically at every power rating.

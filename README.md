@@ -100,18 +100,16 @@ artefact.
 
 ### Reporting tools
 
-The other 29 scripts change nothing and can be run at any time:
+The other eight scripts change nothing and can be run at any time. Four of them are the checks
+above; the rest are bulk output.
 
 ```
-DgBlockInfo  DgCheck2  DgConv  DgCoverage  DgDataAudit  DgExportC  DgFtScan  DgIramRefs
-DgNewFuncs   DgPtrCheck  DgPtrCheck2  DgRegs  DgScreenNum  DgSfrAudit  DgShowXdata
-DgSwitchAudit  DgSwitchAudit2  DgSwitchAudit3  DgSwitchCtx  DgSwitchDump  DgUiReads
-DgUiState  DgUiVerify  DgValidFlag  DgVarSurvey  DgVerifySave  DgVfVerify  DgXdata0B
-DumpListing
+DgCoverage  DgSfrAudit  DgSwitchAudit  DgSwitchAudit2  DgSwitchAudit3  DgVerifySave
+DgExportC   DumpListing
 ```
 
-## Note on third-party material
-
-The firmware image and the Hoesch manual are Hoesch copyright; the C515 datasheet and user's
-manual are Siemens/Infineon copyright. They are included here for reference in a **private**
-repository. Do not make this repository public without removing them.
+Twenty-one further scripts existed during the analysis and have been removed. Each answered one
+question once — which instructions touch a given variable, whether a pointer is ever loaded with
+something unexpected, what the switch-table case bodies contain — and every answer they produced
+is written up in `FIRMWARE-ANALYSIS.md` or visible in `src/`. They were scaffolding, and the
+scaffolding is not the building. Git history has them if one is ever needed again.

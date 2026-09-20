@@ -228,3 +228,97 @@ void Panel_Update(void)
     Panel_PackLeds();
     Panel_WriteLeds_PCF8574();
 }
+
+/* Build the indicator flags for the normal display, and choose what the
+ * digits show.
+ *
+ * Most key LEDs simply follow their function. Three of them instead FLASH at
+ * 10 Hz while their key is held - Automatik, Temperatur, Uhrzeit, and Duft -
+ * which is the feedback for the 2 s long press that the top-level menu is
+ * waiting for. Holding the reset combination lights the whole matrix the same
+ * way, using decoder index 9.
+ *
+ * With nothing held, the display alternates between the clock and the
+ * measured temperature on the slow divider. Holding Uhrzeit or Temperatur
+ * shows that value directly; holding an arrow previews the fragrance amount.
+ */
+void Panel_BuildIndicatorFlags(void)
+{
+    if (Keys == KEY_AUTOMATIK)
+        Led_Automatik = Tick_100ms_RepeatPhase;
+    else
+        Led_Automatik = (Nvram_AutoModeFlag == 1);
+
+    Led_Hand = (SteamDemand && Nvram_AutoModeFlag == 0);
+
+    Led_Temperatur = (Keys == KEY_TEMPERATUR && Tick_100ms_RepeatPhase);
+    Led_Uhrzeit    = (Keys == KEY_UHRZEIT    && Tick_100ms_RepeatPhase);
+
+    /* the lamp state is the panel flag XORed with the wall switch */
+    Led_Licht  = Want_Light_Panel ^ In_ExtLightSwitchToggle;
+    Led_Abluft = Want_Abluft;
+
+    if (Keys == KEY_DUFT)
+        Led_Duft = Tick_100ms_RepeatPhase;
+    else
+        Led_Duft = (Prog_FragranceEnabled && Nvram_AutoModeFlag == 0);
+
+    if (RauteLedFlashTimer != 0) {
+        RauteLedFlashTimer--;
+        Led_Raute = 1;                  /* the acknowledgement flash */
+    } else {
+        Led_Raute = (Want_OptionRelay && UiState == UiState_Normal);
+    }
+
+    /* the programme matrix shows which programme is running */
+    if (Nvram_AutoModeFlag == 1) {
+        LedMatrixIdx_Row1or2 = SteamDemand           ? Prog_EditIndex : 0;
+        LedMatrixIdx_Row3    = Prog_FragranceEnabled ? Prog_EditIndex : 0;
+    } else {
+        LedMatrixIdx_Row1or2 = 0;
+        LedMatrixIdx_Row3    = 0;
+    }
+
+    /* holding '#' + both arrows flashes everything: the reset is armed */
+    if (Keys == (KEY_RAUTE | KEY_DOWN | KEY_UP)) {
+        if (Tick_100ms_RepeatPhase) {
+            LedMatrixIdx_Row1or2 = 9;   /* decoder index 9 = all on */
+            LedMatrixIdx_Row3    = 9;
+        } else {
+            LedMatrixIdx_Row1or2 = 0;
+            LedMatrixIdx_Row3    = 0;
+        }
+    }
+
+    if (ErrorCode != 0) {
+        ScreenNum = ScreenNum_Fault;
+        DispValue = ErrorCode;
+        return;
+    }
+
+    if (Keys != KEY_UHRZEIT && Keys != KEY_TEMPERATUR) {
+        if (!Tick_5s_Alternate) {
+            DispValue = RTC_GetMinutesSinceMidnight();
+            ScreenNum = ScreenNum_Clock;
+        } else {
+            DispValue = Temperature;
+            ScreenNum = ScreenNum_Temperature;
+        }
+        return;
+    }
+
+    if (Keys == KEY_UHRZEIT) {
+        DispValue = RTC_GetMinutesSinceMidnight();
+        ScreenNum = ScreenNum_Clock;
+    }
+
+    if (Keys == KEY_TEMPERATUR) {
+        DispValue = Nvram_Setpoint;     /* the SETPOINT, not the measurement */
+        ScreenNum = ScreenNum_Temperature;
+    }
+
+    if (Keys == (KEY_EDGE | KEY_UP) || Keys == (KEY_EDGE | KEY_DOWN)) {
+        DispValue = Fragrance_Amount;
+        ScreenNum = ScreenNum_ValueBlink;
+    }
+}

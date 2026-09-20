@@ -22,7 +22,13 @@
 #define MINUTES_PER_DAY     1440
 #define ERR_NVRAM           6       /* F:06, "Programmierdaten verlorengegangen" */
 
-/* Shared tail of the two validity checks: latch the result and, on failure,
+/* This is the code Ghidra lists as a separate function, RTC_CheckValid_SetF06
+ * @CODE:0100: NVRAM_ValidateAll falls straight through into it and
+ * RTC_GetMinutesSinceMidnight jumps to it. Two entries into one tail is what
+ * a called function looks like once the compiler has turned the last call
+ * into a jump, so it is written as one here.
+ *
+ * Shared tail of the two validity checks: latch the result and, on failure,
  * drop into the factory-defaults screen with F:06 showing. */
 static void Nvram_SetValid(bit ok)
 {
@@ -116,4 +122,66 @@ void NVRAM_ValidateAll(void)
     ok &= (prevOff <= MINUTES_PER_DAY);
 
     Nvram_SetValid(ok);
+}
+
+/* Rewrite the TimeKeeper contents after F:06.
+ *
+ * This is a STEP function, not a loop: it is called once per main-loop pass
+ * from Ui_Dispatch while UiState is UiState_LoadingDefaults, and counts 120
+ * passes - about 3 seconds - before finishing. The defaults themselves are
+ * rewritten on every one of those passes, which is harmless and simpler than
+ * tracking whether they have been done.
+ *
+ * The oscillator handling is the M48T02 start-up procedure: clear the ST bit
+ * in the seconds register, and set the bit in the hours register that the
+ * datasheet calls FT, before finally zeroing the whole calendar.
+ *
+ * NOTE the last line but one. UiState is restored from Nvram_ValidFlag, which
+ * only ever holds 1 or 0xFF - so that byte is not merely a validity flag, it
+ * carries the state to RESUME into when the load finishes: 0xFF to show the
+ * error, 1 to return to the normal screen. */
+void NVRAM_LoadFactoryDefaults(void)
+{
+    unsigned char i;
+    SteamProgramme xdata *prog;
+
+    ScreenNum            = ScreenNum_Dashes;
+    LedMatrixIdx_Row1or2 = 0;
+    LedMatrixIdx_Row3    = 0;
+
+    prog = &Nvram_Prog1;
+    for (i = 1; i <= 4; i++) {
+        prog->on_time   = 0;
+        prog->off_time  = 0;
+        prog->fragrance = 1;
+        prog++;
+    }
+
+    Nvram_Setpoint        = 480;    /* 48.0 C, the documented default */
+    Nvram_FragranceAmount = 50;     /* the documented default dose    */
+
+    if (Defaults_StepCount == 0) {
+        Rtc_Control  = 0x80;                /* WRITE */
+        Rtc_Seconds &= 0x7F;                /* clear ST: start the oscillator */
+        Rtc_Hours   |= 0x80;
+        Rtc_Control  = 0;
+    }
+
+    Defaults_StepCount++;
+
+    if (Defaults_StepCount > 120) {
+        Rtc_Control  = 0x80;
+        Rtc_Seconds  = 0;
+        Rtc_Minutes  = 0;
+        Rtc_Hours    = 0;
+        Rtc_Day      = 0;
+        Rtc_Date     = 0;
+        Rtc_Month    = 0;
+        Rtc_Year     = 0;
+        Rtc_Control  = 0;
+
+        Defaults_StepCount = 0;
+        UiState            = Nvram_ValidFlag;   /* the resume state */
+        Nvram_ValidFlag    = 1;
+    }
 }

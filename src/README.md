@@ -43,3 +43,41 @@ and never read, a parameter that was dropped — it is reproduced rather than ti
 a comment. Tidying it would misrepresent the source.
 
 Anything inferred rather than read off the image is marked `RECONSTRUCTION:` in a comment.
+
+## Coverage
+
+All 93 non-library functions in the ROM are reconstructed, in 13 modules:
+
+| file | what it holds |
+|---|---|
+| `main.c` | reset path, 25 ms loop, timebase, watchdog |
+| `inputs.c` | the three isolated inputs, service jumper, factory relay test |
+| `outputs.c` | flag pairs to relay pins, the shadow, service override |
+| `heater.c` | time-proportional PI control |
+| `temperature.c` | NTC acquisition and linearisation |
+| `schedule.c` | the 24 h programme timer, fragrance dosing, option relay |
+| `clock_nvram.c` | M48T02 clock, validation, factory defaults |
+| `panel_i2c.c` | bit-banged I2C on port 1 |
+| `eeprom_i2c.c` | bit-banged I2C on port 5 |
+| `panel.c` | keyboard, display driver, LED packing, screen selection |
+| `display.c` | the six renderers |
+| `ui.c` | dispatch, key handling, all the editors |
+| `service.c` | the installer menu |
+
+The nine Keil C51 runtime routines at `0x263E`-`0x2790` are deliberately absent:
+they are library code BL51 linked in, not part of this program.
+
+A few ROM symbols are named differently here, because the Ghidra name describes
+where the code sits rather than what it is:
+
+| Ghidra | here | why |
+|---|---|---|
+| `RTC_CheckValid_SetF06` | `Nvram_SetValid` in `clock_nvram.c` | a shared tail reached from two places, i.e. a function |
+| `Prog_DriveMatrixAndDispatch` | same, but `Prog_AddWithinHour` / `Prog_ClampToFloor` are split out | the same sequence appears in three editors |
+
+## What this is not
+
+It has not been compiled to a byte-identical image and would not produce one.
+Where a behaviour looked like a mistake it was reproduced rather than fixed,
+with a comment - the `/11` divider in `main.c` and the sequential-`if` NTC
+segments in `temperature.c` are the two worth knowing about.

@@ -495,6 +495,8 @@ xdata  unsigned char        Rtc_Year                   _at_ 0x07FF;
 
 #define KEY_NONE        0x0000
 
+#define LONGPRESS_2S_SVC 80        /* the service reset combination */
+
 /* --------------------------------------------------------------------
  * Functions
  *
@@ -604,9 +606,9 @@ void Error_DisplayAndAck(void);
 
 /* service.c */
 void Service_MenuStateMachine(void);
-void Service_EditByteParam(void);
+void Service_EditByteParam(unsigned char xdata *value, unsigned char minValue);
 void Service_EditTempTrim(void);
-void Key_ToggleHelper(void);
+void Key_ToggleHelper(unsigned char shown);
 
 /* main.c */
 void Timer0_Init(void);

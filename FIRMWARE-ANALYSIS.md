@@ -293,6 +293,39 @@ detected. Whether that was designed or fell out of BL51's allocation order canno
 eight pairs scattered over six bytes would avoid all collisions by chance about a quarter of
 the time. Either way the property holds for this build.
 
+### The four states, named
+
+The reconstruction carries a decoder for the pair, `RelayPairState` in
+`src/dgplus.h`, encoded as `(on << 1) | off`:
+
+| value | on | off | name | |
+|---|---|---|---|---|
+| 0 | 0 | 0 | `RELAY_FAULT_BOTH_CLEAR` | corrupt |
+| 1 | 0 | 1 | `RELAY_OFF` | legal |
+| 2 | 1 | 0 | `RELAY_ENERGISED` | legal |
+| 3 | 1 | 1 | `RELAY_FAULT_BOTH_SET` | corrupt |
+
+Naming the two illegal states is the point of it: they are what the whole
+scheme exists to catch, and they are otherwise nameless. Restating the two
+predicates over the decoded state is also the clearest way to see that they
+ask different questions:
+
+```
+RELAY_ON(on, off)  ==  (state == RELAY_ENERGISED)
+PAIR_OK(on, off)   ==  (state == RELAY_ENERGISED || state == RELAY_OFF)
+```
+
+One state of four versus two of four, and neither implies the other. Both
+faults read as off through `RELAY_ON` — the fail-safe direction — and both are
+rejected by `PAIR_OK`, which is what makes them detectable.
+
+It is a decoder, for reading a pair out of a memory dump or a probe. It is
+**not** the storage type, and the pair must never be packed into a single
+2-bit field: both halves would land in the same byte, all four encodings would
+become equally valid bit patterns, and the atomic `SETB`/`CLR` would give way
+to read-modify-write. Being a type and a macro, it costs nothing — the
+compiled image is unchanged by its presence.
+
 ### Two request idioms, not one
 
 Applying a setter macro to the reconstruction turned up a distinction worth

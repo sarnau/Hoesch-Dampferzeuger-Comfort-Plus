@@ -1204,6 +1204,49 @@ enum UiStateValue {   /* 1 byte */
  * FIRMWARE-ANALYSIS.md), so a whole-byte corruption always breaks a pair
  * instead of flipping it coherently.
  */
+/* The four states a flag pair can be in, encoded as (on << 1) | off.
+ *
+ * This is a DECODER, for reading a pair when diagnosing - a memory dump, a
+ * probe, a future diagnostic interface. It is deliberately not the storage
+ * type, and the pair must never be packed into a single 2-bit field:
+ *
+ *   - both halves would land in the same byte, destroying the property that
+ *     a byte-wide corruption always breaks a pair instead of coherently
+ *     flipping it (section 4 of FIRMWARE-ANALYSIS.md);
+ *   - as a plain integer all four encodings are equally valid bit patterns,
+ *     so the fail-safe direction stops falling out of the encoding and has
+ *     to be re-imposed in code;
+ *   - the 8051's single-instruction SETB/CLR on bit addresses would give way
+ *     to read-modify-write.
+ *
+ * Naming the illegal states is the point: they are the ones the scheme exists
+ * to catch, and they are otherwise nameless.
+ */
+typedef enum {
+    RELAY_FAULT_BOTH_CLEAR = 0,     /* on=0 off=0 - corrupt, reads as off */
+    RELAY_OFF              = 1,     /* on=0 off=1 - legally off           */
+    RELAY_ENERGISED        = 2,     /* on=1 off=0 - legally on            */
+    RELAY_FAULT_BOTH_SET   = 3      /* on=1 off=1 - corrupt, reads as off */
+} RelayPairState;
+
+#define RELAY_PAIR_STATE(on, off)                                       \
+        ((RelayPairState)((((on) ? 1 : 0) << 1) | ((off) ? 1 : 0)))
+
+/* The two predicates above, restated over the decoded state - which is the
+ * clearest way to see that they are different questions:
+ *
+ *      RELAY_ON(on, off)  ==  (state == RELAY_ENERGISED)
+ *      PAIR_OK(on, off)   ==  (state == RELAY_ENERGISED || state == RELAY_OFF)
+ *
+ * So RELAY_ON admits one of the four states and PAIR_OK admits two, and
+ * neither implies the other. Both faults read as off through RELAY_ON, which
+ * is the fail-safe direction, and both are rejected by PAIR_OK, which is what
+ * makes them detectable.
+ *
+ * Costs nothing: it is a type and a macro, so nothing is emitted unless a
+ * caller uses it.
+ */
+
 /* RECONSTRUCTION: a setter, so the pair invariant holds by construction
  * rather than by discipline at every assignment site. The image writes the
  * two bits separately and there is no evidence either way about whether the

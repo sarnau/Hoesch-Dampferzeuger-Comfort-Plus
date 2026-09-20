@@ -91,15 +91,53 @@ def main():
         print('fault, not a fault in the C.')
         return 1
 
-    print('\nComparing state after %d main-loop passes...' % passes)
+    print('\nComparing state after %d main-loop passes...\n' % passes)
     o = state('orig.hex', ORIG['Watchdog_ServiceAndCheck'], passes)
     r = state('recon.hex', recon['Watchdog_ServiceAndCheck'], passes)
+    names = ghidra_names()
+
     for label, oi, ri in zip(('IRAM', 'XDATA', 'P4'), o, r):
-        diff = [k for k in oi if oi.get(k) != ri.get(k)]
-        print('  %-6s %d bytes, %d differ' % (label, len(oi), len(diff)))
-        for k in diff[:16]:
-            print('     0x%04X  original %02X  reconstruction %02X' % (k, oi[k], ri.get(k, 0)))
+        diff = [k for k in sorted(oi) if oi.get(k) != ri.get(k)]
+        buckets = {}
+        for k in diff:
+            buckets.setdefault(classify(label, k, names), []).append(k)
+        print('  %s - %d bytes, %d differ' % (label, len(oi), len(diff)))
+        for why in sorted(buckets):
+            ks = buckets[why]
+            print('     %-34s %3d' % (why, len(ks)))
+            if why.startswith('UNEXPLAINED'):
+                for k in ks:
+                    print('        0x%04X %-26s original %02X  reconstruction %02X'
+                          % (k, names.get((label, k), ''), oi[k], ri.get(k, 0)))
+        print()
     return 0
+
+def ghidra_names():
+    """address -> variable name, from the dump the doc checks are built on."""
+    out = {}
+    try:
+        for ln in io.open('/tmp/dg_symbols.txt'):
+            sp, a, nm = ln.split(None, 2)
+            if sp == 'INTMEM': out[('IRAM',  int(a, 16))] = nm.strip()
+            elif sp == 'EXTMEM': out[('XDATA', int(a, 16))] = nm.strip()
+    except OSError:
+        pass
+    return out
+
+def classify(space, addr, names):
+    nm = names.get((space, addr), '')
+    if space == 'IRAM' and addr <= 0x07:
+        return 'register bank 0 (transient)'
+    if nm.startswith('Ptr_'):
+        return 'Ptr_* - not used by the reconstruction'
+    if nm.startswith('Dead_') or nm.startswith('OverlayGap'):
+        return 'dead / overlay gap in the original'
+    if nm in ('Tick_SubCount', 'Div_1Hz', 'Div_5s', 'Div_FastRepeat', 'KeyHoldCount'):
+        return 'timebase counter (cycle-count dependent)'
+    if nm in ('Opt_PumpDoseTime', 'Opt_HashTogglesP4_2', 'Opt_P4_4_Hysteresis',
+              'TempCalTrim'):
+        return 'read from the absent EEPROM'
+    return 'UNEXPLAINED %s' % space
 
 if __name__ == '__main__':
     sys.exit(main())

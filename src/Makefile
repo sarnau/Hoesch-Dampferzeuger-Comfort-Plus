@@ -16,14 +16,14 @@ BUILD   := build
 # --code-loc 0 / --code-size 0x8000  : the 32 KiB EPROM
 # --xram-loc 0 / --xram-size 0x0800  : the 2 KiB battery-backed TimeKeeper
 # --model-small                      : locals in DATA, as the original
-CFLAGS  := -mmcs51 --model-small --std-c99 \
+CFLAGS  := -mmcs51 --model-small --stack-auto --std-c99 \
            --code-loc 0x0000 --code-size 0x8000 \
            --xram-loc 0x0000 --xram-size 0x0800 \
            --iram-size 0x100 -I.
 
 SRCS    := main.c inputs.c outputs.c heater.c temperature.c schedule.c \
            clock_nvram.c panel_i2c.c eeprom_i2c.c panel.c display.c \
-           ui.c service.c tables.c
+           ui.c service.c tables.c crt0.c
 RELS    := $(SRCS:%.c=$(BUILD)/%.rel)
 
 .PHONY: all clean size bin

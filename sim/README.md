@@ -33,45 +33,74 @@ simulated NVRAM blank, `NVRAM_ValidateAll` fails, `UiState` becomes
 digit bytes read `C0 C0 40 40` — which is `-- --`. That is precisely the
 documented behaviour for corrupt NVRAM, arrived at independently.
 
-## What it found: the reconstruction cannot run as built
+## What it found
 
-    main                       reached          reached
-    Eep_LoadServiceParams      reached          reached
-    NVRAM_ValidateAll          reached          NOT reached
-    ControlLoop                reached          NOT reached
-    Watchdog_ServiceAndCheck   reached          NOT reached
+### 1. The reconstruction could not run at all (fixed)
 
-The reconstruction enters `main`, calls `Eep_LoadServiceParams`, completes the
-whole EEPROM sequence — and then re-enters `main`. It is restarting, over and
-over, and never reaches the loop.
+It entered `main`, completed `Eep_LoadServiceParams`, then re-entered `main` —
+restarting forever, never reaching the loop.
 
-**The cause is memory layout, not the C.** The firmware's globals occupy IRAM
-`0x08`–`0x7C` and are declared `__at`, so they are *absolute*. SDCC does not
-count absolute variables when it decides where the stack goes — only the
-relocatable `DSEG` — so it puts `__start__stack` at `0x24` and emits
-`MOV SP,#0x23`. The stack therefore grows straight through the firmware's own
-variables. The original avoids this because Keil's `?C_START` does
-`MOV SP,#0x7C`, putting the stack in the indirect half at `0x7D`–`0xFF`.
+The cause was memory layout, not the C. The firmware's globals occupy IRAM
+`0x08`–`0x7C` and are declared `__at`, so they are *absolute*, and SDCC does not
+count absolute variables when placing the stack — only the relocatable `DSEG`.
+It emitted `MOV SP,#0x20`, so the stack grew straight through the firmware's own
+variables. Worse, `DSEG` also held SDCC's parameter slots:
 
-This is worth dwelling on: **it links without a single warning and fails only
-when run.** The earlier observation that the reconstruction compiles to within
-1 % of the original's size was never evidence that it worked.
+    _I2C_Start_SendAddr_PARM_2    0x10   on top of Dead_Iram10
+    _Eep_Start_SendAddr_PARM_2    0x11   on top of Defaults_StepCount
+    _Eep_WriteByteAt_PARM_2       0x12   on top of AbluftRunOnA
+    _Service_EditByteParam_PARM_2 0x15   on top of AbluftRunOnB
 
-### Why it is not yet fixed
+**It linked without a single warning and failed only when run.** The earlier
+observation that the reconstruction compiles to within 1 % of the original's
+size was never evidence that it worked.
 
-Neither obvious lever works on SDCC 4.6:
+Fixed with two changes, both in `../src`:
 
-* `--stack-loc 0x7C` is deprecated; it warns and is then ignored.
-* `-Wl-bSSEG=0x7D` is recorded in the map but does not move `__start__stack`,
-  because `SSEG` is an overlay area.
-* Padding `DSEG` with a dummy array to push the stack up fails to link — the
-  absolute variables already account for 108 of the 128 available bytes.
-* `--model-large` moves locals to XDATA but does not change where the stack
-  goes; it only costs 600 bytes of code.
+* `--stack-auto` — parameters go on the stack instead of into fixed `DSEG`
+  slots, which removes all seven `_PARM_` globals.
+* `crt0.c` — overrides `__sdcc_external_startup`, SDCC's documented startup
+  hook, to set `SP = 0x7C` before anything else, exactly as Keil's `?C_START`
+  does. The return address pushed by the `LCALL` that got there has to be moved
+  across as SP changes.
 
-The remaining routes are a custom `crt0` that sets `SP` itself, or defining
-`__start__stack` directly. Both are build plumbing rather than analysis, so they
-are left for now and recorded here instead of being half-done.
+`--stack-loc` is deprecated and silently ignored, `-Wl-bSSEG=` does not move an
+overlay area, and padding `DSEG` will not link, so the crt0 hook is the way.
+
+### 2. Both now run, and the relay port agrees
+
+All six synchronisation points are reached in both, 100 main-loop passes
+complete, and **`P4` — the relay port, the thing that actually drives the
+machine — matches exactly**.
+
+### 3. The NVRAM byte order is wrong in the reconstruction
+
+    Nvram_Setpoint        0x07F0   original 01 E0   reconstruction E0 01
+    Nvram_FragranceAmount 0x07C0   original 00 32   reconstruction 32 00
+
+Big-endian `0x01E0` is 480 = 48.0 °C and `0x0032` is 50 — the documented
+defaults. The reconstruction stores the right values in the **wrong order**,
+because Keil C51 is big-endian and SDCC is little-endian.
+
+This was predicted — `decompiled/dgplus-sdcc.h` used explicit byte pairs with
+`DG_BE16` accessors for exactly this reason — but `src/` declares the persistent
+fields as plain `unsigned int` on the reasoning that Keil's own byte order
+matches. That reasoning is right for a Keil build and wrong for this one. On a
+real machine it would silently corrupt the user's stored setpoint and dose.
+
+### 4. The temperature path diverges
+
+With the ADC reading zero, the documented algorithm predicts
+`0 → 0·7/10 − 82 = −82 → quantise −80 → 700 − (−80) = 780 = 0x030C`, and the
+original holds exactly `03 0C`. The reconstruction holds `57 99`. Not yet
+explained; it is a real divergence, not a byte-order artefact.
+
+### Still to triage
+
+About thirty further XDATA bytes differ, mostly in `0x17`–`0x37`. Some are
+expected — `Ptr_*` is absent from the reconstruction by design, the timebase
+counters depend on cycle counts, and the EEPROM reads are meaningless with no
+slave — but the rest need going through one at a time.
 
 There is a deeper point underneath. The original fits its locals into the same
 `0x08`–`0x7C` space as its globals because BL51 *overlays* them along the call

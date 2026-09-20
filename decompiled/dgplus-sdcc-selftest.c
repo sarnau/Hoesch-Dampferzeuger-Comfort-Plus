@@ -13,6 +13,8 @@
  * declared as a byte pair with DG_BE16 accessors.
  */
 
+#include "dgplus-sdcc.h"
+
 /* touch a representative symbol of every kind so nothing is optimised away
    before the compiler has had to place it */
 void probe(void)

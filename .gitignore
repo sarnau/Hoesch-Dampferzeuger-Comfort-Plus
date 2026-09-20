@@ -1,7 +1,14 @@
-# macOS
-.DS_Store
 
 # Ghidra project locks - machine-specific, regenerated on open
+# macOS
+*.asm
+*.ihx
 *.lock
 *.lock~
+*.lst
+*.map
+*.mem
+*.rel
+*.sym
+.DS_Store
 Dampfsauna.rep/**/*.ps

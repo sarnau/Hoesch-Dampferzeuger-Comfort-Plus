@@ -33,14 +33,62 @@ hardware, the control logic, the panel protocol and the memory map.
 
 ## Reproducing the Ghidra database
 
-Import the `.bin` as **8051**, base `0x0000`, then run the scripts from `ghidra_scripts/` in
-this order:
+Import the `.bin` as **8051**, base `0x0000`, then run these 44 scripts from
+`ghidra_scripts/` **in order**. Later ones build on earlier ones, and several strip and
+replace text that an earlier script wrote, so the order is not optional.
+
+**1 — correct the CPU model, then name every function**
 
 ```
 FixC515  DgAnnotate  DgDisplay  DgKeys  DgStatic  DgFinish  DgLabel987  DgDropMaybe
-DgVars   DgXdata     DgXdataBlock  DgApplyInit  DgInitTable  DgFixGap  DgDead  DgDead2
-DgFloor  DgFinishTypes  DgFixScratch  DgOverlay  DgParam0B  DgProtos  DgLocals
-DgManualXref  DgBoardPhoto  DgCable  DgHardware  DgPanel
+DgFinal  DgLastTwo
+```
+
+`FixC515` must be first: the default 8051 SFR map is an Atmel derivative and mislabels most of
+the registers this firmware uses.
+
+**2 — the memory map and the data**
+
+```
+DgVars   DgXdata  DgXdataBlock  DgApplyInit  DgInitTable  DgFixGap  DgDead  DgDead2
+DgFloor  DgFinishTypes  DgFixScratch  DgOverlay
+```
+
+**3 — prototypes and locals**
+
+```
+DgParam0B  DgProtos  DgLocals
+```
+
+**4 — types: the SFR cleanup, the switch tables, the enums**
+
+```
+DgFixCCAP  DgSwitchFix  DgRevertAutoFuncs  DgUiStateEnum  DgValidFlagType
+DgScreenEnum  DgScreenLabels  DgFactoryEnum
+```
+
+`DgRevertAutoFuncs` must follow `DgSwitchFix`: re-creating the switch-table data makes
+auto-analysis create functions at the case bodies, and this undoes that. `DgValidFlagType`
+must follow `DgUiStateEnum`, since it applies that enum to a second variable.
+
+**5 — findings from the manual and the photographs**
+
+```
+DgManualXref  DgBoardPhoto  DgCable  DgHardware  DgPanel  DgPowerModule  DgPowerModule2
+DgX111  DgX111b  DgX111c  DgUiComment
+```
+
+`DgPowerModule2` corrects `DgPowerModule`, and `DgX111b`/`DgX111c` each correct their
+predecessor; every one of them strips the block the previous script wrote before adding its
+own, so run them all rather than only the last.
+
+### Checking the result
+
+```
+DgCoverage      -> 10129/10129 bytes, 100 %
+DgSfrAudit      -> 94 SFR labels, 51 marked reserved, 43 named
+DgSwitchAudit2  -> 0 anomalies
+DgVerifySave    -> 103 functions, 627 symbols
 ```
 
 `DgExportC` then regenerates `decompiled/`.
@@ -50,9 +98,17 @@ every analysis comment. `src/` is the *interpretation* — hand-written C that r
 rather than like decompiler output. Check one against the other; they are not the same kind of
 artefact.
 
-The remaining `Dg*` scripts are read-only reporting tools (`DgCoverage`, `DgDataAudit`,
-`DgIramRefs`, `DgVarSurvey`, `DgRegs`, `DgBlockInfo`, `DgShowXdata`, `DgPtrCheck*`, `DgCheck2`,
-`DgConv`, `DgVerifySave`, `DumpListing`).
+### Reporting tools
+
+The other 29 scripts change nothing and can be run at any time:
+
+```
+DgBlockInfo  DgCheck2  DgConv  DgCoverage  DgDataAudit  DgExportC  DgFtScan  DgIramRefs
+DgNewFuncs   DgPtrCheck  DgPtrCheck2  DgRegs  DgScreenNum  DgSfrAudit  DgShowXdata
+DgSwitchAudit  DgSwitchAudit2  DgSwitchAudit3  DgSwitchCtx  DgSwitchDump  DgUiReads
+DgUiState  DgUiVerify  DgValidFlag  DgVarSurvey  DgVerifySave  DgVfVerify  DgXdata0B
+DumpListing
+```
 
 ## Note on third-party material
 

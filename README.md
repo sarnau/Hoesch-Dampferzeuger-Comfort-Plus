@@ -24,6 +24,8 @@ hardware, the control logic, the panel protocol and the memory map.
 | `FIRMWARE-ANALYSIS.md` | the analysis |
 | `DG-Plus V3.00- NTC #7F61 12.03.01.bin` | the firmware image |
 | `ghidra_scripts/` | the scripts that reproduce the entire Ghidra annotation pass |
+| `decompiled/dgplus.c` | Ghidra decompilation of all 103 functions, with the analysis comments |
+| `decompiled/dgplus.h` | every named symbol as a Keil C51 declaration — the memory map in one file |
 | `Dampfsauna.gpr`, `Dampfsauna.rep/` | the Ghidra project |
 | `IMG_*.jpeg`, `cache_*.jpg` | board photos |
 | `*.pdf` | Hoesch operating manual and Siemens C515 documentation |
@@ -39,6 +41,8 @@ DgVars   DgXdata     DgXdataBlock  DgApplyInit  DgInitTable  DgFixGap  DgDead  D
 DgFloor  DgFinishTypes  DgFixScratch  DgOverlay  DgParam0B  DgProtos  DgLocals
 DgManualXref  DgBoardPhoto  DgCable  DgHardware  DgPanel
 ```
+
+`DgExportC` then regenerates `decompiled/`.
 
 The remaining `Dg*` scripts are read-only reporting tools (`DgCoverage`, `DgDataAudit`,
 `DgIramRefs`, `DgVarSurvey`, `DgRegs`, `DgBlockInfo`, `DgShowXdata`, `DgPtrCheck*`, `DgCheck2`,

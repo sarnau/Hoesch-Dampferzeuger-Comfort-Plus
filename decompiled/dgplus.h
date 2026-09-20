@@ -13,6 +13,22 @@
  * width of an enum is implementation-defined and these variables are
  * exactly one byte at a fixed address.
  */
+enum ScreenNumValue {   /* 1 byte */
+    ScreenNum_Dashes           = 0x00,
+    ScreenNum_Clock            = 0x01,
+    ScreenNum_ClockBlink       = 0x02,
+    ScreenNum_Temperature      = 0x03,
+    ScreenNum_TemperatureBlink = 0x04,
+    ScreenNum_Fault            = 0x05,
+    ScreenNum_Nibbles          = 0x06,
+    ScreenNum_NibblesU         = 0x07,
+    ScreenNum_Value            = 0x08,
+    ScreenNum_ProgFragranceOn  = 0x09,
+    ScreenNum_ProgFragranceOff = 0x0A,
+    ScreenNum_ValueBlink       = 0x0B,
+    ScreenNum_COUNT            = 0x0C
+};
+
 enum UiStateValue {   /* 1 byte */
     UiState_Normal             = 0x01,
     UiState_ClockEdit          = 0x02,
@@ -320,10 +336,8 @@ data   int                  AbluftRunOnA               _at_ 0x12;
 data   int                  AbluftRunOnB               _at_ 0x14;
 data   unsigned char        KeysNew_S21                _at_ 0x16;
 data   unsigned char        KeysNew_S20                _at_ 0x17;
-data   unsigned char        KeysStable_S21             _at_ 0x18;
-data   unsigned char        KeysStable_S20             _at_ 0x19;
-data   unsigned char        KeysPrev_S21               _at_ 0x1A;
-data   unsigned char        KeysPrev_S20               _at_ 0x1B;
+data   unsigned int         KeysStable                 _at_ 0x18;
+data   unsigned int         KeysPrev                   _at_ 0x1A;
 data   unsigned char        Dead_Iram1C                _at_ 0x1C;
 data   unsigned char        Dead_Iram1D                _at_ 0x1D;
 data   unsigned char        Dead_Iram1E                _at_ 0x1E;
@@ -341,8 +355,7 @@ data   unsigned char        I2C_RxByte                 _at_ 0x32;
 data   void * /*xdata*/     Ptr_Setpoint               _at_ 0x33;
 data   int                  DispValue                  _at_ 0x35;
 data   void * /*xdata*/     Ptr_Nvram0791              _at_ 0x37;
-data   unsigned char        Keys_S21                   _at_ 0x39;
-data   unsigned char        Keys_S20                   _at_ 0x3A;
+data   unsigned int         Keys                       _at_ 0x39;
 data   void * /*xdata*/     Ptr_RtcMin                 _at_ 0x3B;
 data   void * /*xdata*/     Ptr_RtcHour                _at_ 0x3D;
 data   void * /*xdata*/     Ptr_RtcMonth               _at_ 0x3F;
@@ -364,7 +377,7 @@ data   unsigned char /*UiStateValue*/ UiState                    _at_ 0x58;
 data   unsigned char        Dead_Iram59                _at_ 0x59;
 data   unsigned char        Panel_I2C_AckBit           _at_ 0x5A;
 data   int                  KeyHoldCount               _at_ 0x5B;
-data   unsigned char        ScreenNum                  _at_ 0x5D;
+data   unsigned char /*ScreenNumValue*/ ScreenNum                  _at_ 0x5D;
 data   unsigned char        P1_1_Prev                  _at_ 0x5E;
 data   unsigned char        P1_1_Last                  _at_ 0x5F;
 data   unsigned char        P3_4_Prev                  _at_ 0x60;

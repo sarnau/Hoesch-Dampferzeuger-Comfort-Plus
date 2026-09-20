@@ -1851,7 +1851,7 @@ return address, so it does behave like a tail call, and ten such bodies are alre
 by deliberate choice), but it is an unrequested model change that moves the function count.
 `DgRevertAutoFuncs.java` puts them back to labels.
 
-## 30. `UiState` as an enum
+## 30. `UiState` and `ScreenNum` as enums
 
 IRAM `0x58` is the screen selector, and it is now a 1-byte Ghidra enum, `/Dampfsauna/UiState`,
 applied to the variable and equated onto all 20 immediates that touch it.
@@ -1896,3 +1896,43 @@ rather than a C enum object — the width of a C enum is implementation-defined,
 variables are exactly one byte at a fixed address. Both [`dgplus.h`](decompiled/dgplus.h) and
 [`dgplus-sdcc.h`](decompiled/dgplus-sdcc.h) carry `enum UiStateValue`, and the SDCC self-test
 assigns through it and still compiles clean.
+
+### `ScreenNum` — the display selector
+
+IRAM `0x5D` is the second enum, `/Dampfsauna/ScreenNum`, 1 byte, equated onto all 19 literal
+writes. `Panel_Update` @`CODE:1658` range-checks it and jumps through a 12-entry `LJMP` table
+at `CODE:166b`, whose targets are now named `Screen00_Dashes` … `Screen11_ValueBlink`.
+
+| value | name | renders |
+|---|---|---|
+| `0x00` | `ScreenNum_Dashes` | `-- --` |
+| `0x01` | `ScreenNum_Clock` | HH:MM, steady colon |
+| `0x02` | `ScreenNum_ClockBlink` | HH:MM, colon blinks at ~1 Hz |
+| `0x03` | `ScreenNum_Temperature` | `NN.N` + degree sign |
+| `0x04` | `ScreenNum_TemperatureBlink` | same, blinking — setpoint edit |
+| `0x05` | `ScreenNum_Fault` | the `F:xx` display |
+| `0x06` | `ScreenNum_Nibbles` | **never assigned** |
+| `0x07` | `ScreenNum_NibblesU` | `U` + value, colon |
+| `0x08` | `ScreenNum_Value` | 4 digits, colon on digits 0 and 1 |
+| `0x09` | `ScreenNum_ProgFragranceOn` | `P` … `I` |
+| `0x0A` | `ScreenNum_ProgFragranceOff` | `P` … `0` |
+| `0x0B` | `ScreenNum_ValueBlink` | 4 digits, blank-leading, blinking |
+| `0x0C` | `ScreenNum_COUNT` | not a screen — the exclusive bound |
+
+Names describe what each screen **renders**, which is what the code proves, rather than what
+it is for, which would be inference.
+
+**Screen 6 is dead.** It has a jump-table slot and a body (`Disp_RenderNibbles`), but no write
+anywhere selects it — 19 literal writes cover every other value, and the three computed writes
+at `CODE:111d`, `CODE:1E06` and `CODE:22F2` are each `CLR A ; MOV 0x5D,A`, so they only ever
+produce `ScreenNum_Dashes`. It belongs with the dead variables of §18.
+
+**`ScreenNum_COUNT` exists for the decompiler.** Without a member for 12, Ghidra fell back to
+flag-style rendering and printed the bound as `ScreenNum_Value|ScreenNum_TemperatureBlink`
+(8 | 4). With it, `Panel_Update` reads `if (ScreenNum < ScreenNum_COUNT)`. Worth remembering
+for any future enum over a range that is also range-checked.
+
+**One scanning trap.** Searching the listing for `0x5d` also matches `MOV 0x14,#0x5d`,
+`SUBB A,#0x5d`, `XRL A,#0x5d` and `CJNE A,#0x5d` in `Key_Abluft_AndFanRunOn` — there the `0x5D`
+is the *constant 93*, not the address. The equate pass therefore checks each site really is a
+`MOV 0x5d,#imm` before touching it.

@@ -59,6 +59,26 @@ enum UiStateValue {
     UiState_ErrorDisplay    = 0xFF
 };
 
+/* Display screen selector, the value in ScreenNum (IRAM 0x5D).  Panel_Update
+ * range-checks < ScreenNum_COUNT and jumps through the LJMP table at
+ * CODE:166b.  Names describe what each screen renders.  Screen 6 is present
+ * in the table but nothing ever selects it. */
+enum ScreenNumValue {
+    ScreenNum_Dashes           = 0x00,   /* '-- --'                        */
+    ScreenNum_Clock            = 0x01,   /* HH:MM, steady colon            */
+    ScreenNum_ClockBlink       = 0x02,   /* HH:MM, colon blinks at ~1 Hz   */
+    ScreenNum_Temperature      = 0x03,   /* 'NN.N' + degree sign           */
+    ScreenNum_TemperatureBlink = 0x04,   /* same, blinking (setpoint edit) */
+    ScreenNum_Fault            = 0x05,   /* the F:xx fault display         */
+    ScreenNum_Nibbles          = 0x06,   /* never assigned                 */
+    ScreenNum_NibblesU         = 0x07,   /* 'U' + value, colon             */
+    ScreenNum_Value            = 0x08,   /* 4 digits, colon on 0 and 1     */
+    ScreenNum_ProgFragranceOn  = 0x09,   /* 'P' .. 'I'                     */
+    ScreenNum_ProgFragranceOff = 0x0A,   /* 'P' .. '0'                     */
+    ScreenNum_ValueBlink       = 0x0B,   /* 4 digits, blank-leading, blinks*/
+    ScreenNum_COUNT            = 0x0C    /* not a screen: the upper bound  */
+};
+
 #define DG_BE16(hi, lo)     (((unsigned int)(hi) << 8) | (unsigned char)(lo))
 #define DG_BE16_HI(v)       ((unsigned char)((v) >> 8))
 #define DG_BE16_LO(v)       ((unsigned char)(v))
@@ -180,7 +200,7 @@ __data __at (0x58) unsigned char        UiState;   /* enum UiStateValue */
 __data __at (0x59) unsigned char        Dead_Iram59;
 __data __at (0x5A) unsigned char        Panel_I2C_AckBit;
 __data __at (0x5B) int                  KeyHoldCount;
-__data __at (0x5D) unsigned char        ScreenNum;
+__data __at (0x5D) unsigned char        ScreenNum;  /* enum ScreenNumValue */
 __data __at (0x5E) unsigned char        P1_1_Prev;
 __data __at (0x5F) unsigned char        P1_1_Last;
 __data __at (0x60) unsigned char        P3_4_Prev;

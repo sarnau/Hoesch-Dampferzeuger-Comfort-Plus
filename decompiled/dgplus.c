@@ -616,13 +616,13 @@ void Key_Automatik_ShortPress(void)
   Ptr_AutoMode._1_1_ = 0x90;
   Ptr_Nvram0791._0_1_ = 7;
   Ptr_Nvram0791._1_1_ = 0x91;
-  if (((Keys_S20 == 0) && (Keys_S21 == 1)) &&
+  if ((((byte)Keys == 0) && (Keys._0_1_ == 1)) &&
      (AutoKeyHold._1_1_ = (byte)AutoKeyHold + 1, (byte)AutoKeyHold == 0)) {
     AutoKeyHold._0_1_ = AutoKeyHold._0_1_ + 1;
   }
-  holdCount = Keys_S20;
-  if (Keys_S20 == 0) {
-    holdCount = Keys_S21 ^ 0x80;
+  holdCount = (byte)Keys;
+  if ((byte)Keys == 0) {
+    holdCount = Keys._0_1_ ^ 0x80;
   }
   if (((holdCount == 0) && (AutoKeyHold._0_1_ < (byte)-((((byte)AutoKeyHold < 0x50) << 7) >> 7))) &&
      ((byte)-((((byte)AutoKeyHold == 0) << 7) >> 7) <= AutoKeyHold._0_1_)) {
@@ -640,7 +640,7 @@ void Key_Automatik_ShortPress(void)
       Nvram_AutoModeFlagInv = 0;
     }
   }
-  if (Keys_S20 == 0 && Keys_S21 == 0) {
+  if ((byte)Keys == 0 && Keys._0_1_ == 0) {
     AutoKeyHold._0_1_ = 0;
     AutoKeyHold._1_1_ = 0;
   }
@@ -743,7 +743,7 @@ void Auto_EvaluateSchedule(void)
     else {
       Setpoint._0_1_ = Nvram_Setpoint._0_1_;
       Setpoint._1_1_ = Nvram_Setpoint._1_1_;
-      if ((Keys_S20 == '\0') && (Keys_S21 == -0x7e)) {
+      if (((char)Keys == '\0') && (Keys._0_1_ == -0x7e)) {
         if (Req_P4_6_Steam_On == '\0') {
           SteamDemand = 1;
           return;
@@ -788,7 +788,7 @@ void Key_Abluft_AndFanRunOn(void)
     AbluftRunOnA._0_1_ = 0;
     AbluftRunOnA._1_1_ = 0;
   }
-  if ((Keys_S20 == '@') && (Keys_S21 == -0x80)) {
+  if (((char)Keys == '@') && (Keys._0_1_ == -0x80)) {
     if (Req_P4_5_Abluft_On != '\0') {
       Want_Abluft = 0;
       AbluftRunOnA._0_1_ = 0x1c;
@@ -892,7 +892,7 @@ void Key_Licht_AndLightTimeout(void)
     Light_TimerB._0_1_ = 0;
     Light_TimerB._1_1_ = 0;
   }
-  if ((Keys_S20 == '\x10') && (Keys_S21 == -0x80)) {
+  if (((char)Keys == '\x10') && (Keys._0_1_ == -0x80)) {
     Want_Light_Panel = Want_Light_Panel ^ 1;
   }
   return;
@@ -909,14 +909,14 @@ void Key_Licht_AndLightTimeout(void)
 void Key_Duft(void)
 
 {
-  if (Keys_S20 == ' ' && Keys_S21 == '\0') {
+  if ((char)Keys == 0x20 && Keys._0_1_ == 0x0) {
     DuftScreenActive = 1;
     DispValue._1_1_ = 1;
-    ScreenNum = 0xb;
+    ScreenNum = ScreenNum_ValueBlink;
     Led_Duft = 1;
-    DispValue._0_1_ = 0;
+    DispValue._0_1_ = 0x0;
   }
-  if (Keys_S20 == '\0' && Keys_S21 == '\0') {
+  if ((char)Keys == '\0' && Keys._0_1_ == '\0') {
     DuftScreenActive = 0;
     UiState = UiState_Normal;
     Prog_FragranceEnabled = 0;
@@ -947,7 +947,7 @@ void Fragrance_AmountEdit(void)
 
 {
   Want_FragrancePump = 0;
-  Keil_SwitchDispatch16(Keys_S20,Keys_S21);
+  Keil_SwitchDispatch16((byte)Keys,Keys._0_1_);
   if (Div_5s == 5) {
     Tick_5s_Alternate = 1;
   }
@@ -1047,7 +1047,7 @@ void Fragrance_ClampAndShow(void)
   clamped = Fragrance_EditBuf._1_1_;
   DispValue._1_1_ = 'd' - clamped;
   DispValue._0_1_ = -(borrow - (((100 < clamped) << 7) >> 7));
-  ScreenNum = 0xb;
+  ScreenNum = ScreenNum_ValueBlink;
   return;
 }
 
@@ -1101,7 +1101,7 @@ void FragrancePump_DoseTimer(void)
     Prog_FragranceEnabled = 0;
     return;
   }
-  if (((Keys_S20 == ' ') && (Keys_S21 == -0x80)) &&
+  if ((((char)Keys == ' ') && (Keys._0_1_ == -0x80)) &&
      (*(char *)CONCAT11(Ptr_AutoMode._0_1_,Ptr_AutoMode._1_1_) == '\0')) {
     Prog_FragranceEnabled = Prog_FragranceEnabled ^ 1;
   }
@@ -1157,7 +1157,7 @@ void Option_HashKeyTogglesP4_2(void)
   
   cVar1 = Opt_HashTogglesP4_2;
   if (cVar1 == '\x01') {
-    if (((UiState == UiState_Normal) && (Keys_S20 == -0x80)) && (Keys_S21 == -0x80)) {
+    if (((UiState == UiState_Normal) && ((char)Keys == -0x80)) && (Keys._0_1_ == -0x80)) {
       Want_OptionRelay = Want_OptionRelay ^ 1;
       return;
     }
@@ -1193,17 +1193,17 @@ void Key_TopLevelMenu(void)
   char in_PSW;
   char *in_DPTR;
   
-  bVar1 = Keys_S20 ^ 4;
+  bVar1 = (byte)Keys ^ 4;
   if (bVar1 == 0) {
-    bVar1 = Keys_S21 ^ 0x80;
+    bVar1 = Keys._0_1_ ^ 0x80;
   }
   if ((bVar1 == 0) ||
-     ((in_PSW = (Keys_S20 < 8) << 7, Keys_S20 == 8 &&
-      (in_PSW = (Keys_S21 < 0x80) << 7, Keys_S21 == 0x80)))) {
+     ((in_PSW = ((byte)Keys < 8) << 7, (byte)Keys == 8 &&
+      (in_PSW = (Keys._0_1_ < 0x80) << 7, Keys._0_1_ == 0x80)))) {
     UiState = UiState_FragranceAmount;
   }
   if ((char)KeyHoldCount == 'P' && KeyHoldCount._0_1_ == '\0') {
-    cVar2 = Keil_SwitchDispatch16(Keys_S20,Keys_S21);
+    cVar2 = Keil_SwitchDispatch16((byte)Keys,Keys._0_1_);
     nop();
     *in_DPTR = cVar2 - (*in_R0 - (in_PSW >> 7));
     Fragrance_ClampAndShow();
@@ -1292,7 +1292,7 @@ void Panel_BuildIndicatorFlags(void)
   
   Ptr_AutoMode._0_1_ = 7;
   Ptr_AutoMode._1_1_ = 0x90;
-  if ((Keys_S20 == 0) && (Keys_S21 == 1)) {
+  if (((byte)Keys == 0) && (Keys._0_1_ == 1)) {
     Led_Automatik = Tick_100ms_RepeatPhase & 1;
   }
   else {
@@ -1305,13 +1305,13 @@ void Panel_BuildIndicatorFlags(void)
   else {
     Led_Hand = 1;
   }
-  if ((Keys_S20 == 1 && Keys_S21 == 0) && (Tick_100ms_RepeatPhase != 0)) {
+  if (((byte)Keys == 1 && Keys._0_1_ == 0) && (Tick_100ms_RepeatPhase != 0)) {
     Led_Temperatur = 1;
   }
   else {
     Led_Temperatur = 0;
   }
-  if ((Keys_S20 == 2 && Keys_S21 == 0) && (Tick_100ms_RepeatPhase != 0)) {
+  if (((byte)Keys == 2 && Keys._0_1_ == 0) && (Tick_100ms_RepeatPhase != 0)) {
     Led_Uhrzeit = 1;
   }
   else {
@@ -1323,7 +1323,7 @@ void Panel_BuildIndicatorFlags(void)
   }
   Led_Licht = (char)(bVar2 << 7) < '\0';
   Led_Abluft = Want_Abluft & 1;
-  if (Keys_S20 == 0x20 && Keys_S21 == 0) {
+  if ((byte)Keys == 0x20 && Keys._0_1_ == 0) {
     Led_Duft = Tick_100ms_RepeatPhase & 1;
   }
   else if ((Prog_FragranceEnabled == '\0') || (cVar1 = Nvram_AutoModeFlag, cVar1 != '\0')) {
@@ -1363,7 +1363,7 @@ void Panel_BuildIndicatorFlags(void)
     LedMatrixIdx_Row1or2 = 0;
     LedMatrixIdx_Row3 = 0;
   }
-  if (Keys_S20 == 0x8c && Keys_S21 == 0) {
+  if ((byte)Keys == 0x8c && Keys._0_1_ == 0) {
     if (Tick_100ms_RepeatPhase == 0) {
       LedMatrixIdx_Row1or2 = 0;
       LedMatrixIdx_Row3 = 0;
@@ -1374,40 +1374,40 @@ void Panel_BuildIndicatorFlags(void)
     }
   }
   if (ErrorCode == '\0') {
-    if ((Keys_S20 != 2 || Keys_S21 != 0) && (Keys_S20 != 1 || Keys_S21 != 0)) {
+    if (((byte)Keys != 2 || Keys._0_1_ != 0) && ((byte)Keys != 1 || Keys._0_1_ != 0)) {
       if (Tick_5s_Alternate == '\0') {
         RTC_GetMinutesSinceMidnight();
         DispValue._0_1_ = in_R6;
         DispValue._1_1_ = in_R7;
-        ScreenNum = 1;
+        ScreenNum = ScreenNum_Clock;
         return;
       }
       DispValue._0_1_ = Temperature._0_1_;
       DispValue._1_1_ = (undefined1)Temperature;
-      ScreenNum = 3;
+      ScreenNum = ScreenNum_Temperature;
       return;
     }
-    if (Keys_S20 == 2 && Keys_S21 == 0) {
+    if ((byte)Keys == 2 && Keys._0_1_ == 0) {
       RTC_GetMinutesSinceMidnight();
-      ScreenNum = 1;
+      ScreenNum = ScreenNum_Clock;
       DispValue._0_1_ = in_R6;
       DispValue._1_1_ = in_R7;
     }
-    if (Keys_S20 == 1 && Keys_S21 == 0) {
+    if ((byte)Keys == 1 && Keys._0_1_ == 0) {
       Ptr_Setpoint._0_1_ = 7;
       Ptr_Setpoint._1_1_ = 0xf0;
       DispValue._0_1_ = Nvram_Setpoint._0_1_;
       DispValue._1_1_ = Nvram_Setpoint._1_1_;
-      ScreenNum = 3;
+      ScreenNum = ScreenNum_Temperature;
     }
-    bVar2 = Keys_S20 ^ 4;
+    bVar2 = (byte)Keys ^ 4;
     if (bVar2 == 0) {
-      bVar2 = Keys_S21 ^ 0x80;
+      bVar2 = Keys._0_1_ ^ 0x80;
     }
     if (bVar2 != 0) {
-      bVar2 = Keys_S20 ^ 8;
+      bVar2 = (byte)Keys ^ 8;
       if (bVar2 == 0) {
-        bVar2 = Keys_S21 ^ 0x80;
+        bVar2 = Keys._0_1_ ^ 0x80;
       }
       if (bVar2 != 0) {
         return;
@@ -1415,10 +1415,10 @@ void Panel_BuildIndicatorFlags(void)
     }
     DispValue._0_1_ = Fragrance_Amount._0_1_;
     DispValue._1_1_ = Fragrance_Amount._1_1_;
-    ScreenNum = 0xb;
+    ScreenNum = ScreenNum_ValueBlink;
     return;
   }
-  ScreenNum = 5;
+  ScreenNum = ScreenNum_Fault;
   Ptr_AutoMode._1_1_ = 0x90;
   Ptr_AutoMode._0_1_ = 7;
   DispValue._1_1_ = ErrorCode;
@@ -1439,11 +1439,11 @@ void Clock_Edit(void)
 {
   undefined1 *in_R1;
   
-  Keil_SwitchDispatch16(Keys_S20,Keys_S21);
+  Keil_SwitchDispatch16((byte)Keys,Keys._0_1_);
   P0 = *in_R1;
   nop();
   nop();
-  if (KeyHoldCount._0_1_ < 2U - ((((byte)KeyHoldCount < 0x59) << 7) >> 7)) {
+  if (KeyHoldCount._0_1_ < 2U - ((((byte)KeyHoldCount < 89) << 7) >> 7)) {
     Clock_WrapAndShow();
     return;
   }
@@ -1551,7 +1551,7 @@ void Clock_PlusMinute(void)
   }
   DispValue._0_1_ = Clock_EditBuf._0_1_;
   DispValue._1_1_ = Clock_EditBuf._1_1_;
-  ScreenNum = 2;
+  ScreenNum = ScreenNum_ClockBlink;
   Led_Uhrzeit = Tick_1Hz_Blink & 1;
   return;
 }
@@ -1588,7 +1588,7 @@ void Clock_WrapAndShow(void)
   }
   DispValue._0_1_ = Clock_EditBuf._0_1_;
   DispValue._1_1_ = Clock_EditBuf._1_1_;
-  ScreenNum = 2;
+  ScreenNum = ScreenNum_ClockBlink;
   Led_Uhrzeit = Tick_1Hz_Blink & 1;
   return;
 }
@@ -1609,7 +1609,7 @@ void Setpoint_Edit(void)
   byte bVar3;
   char *in_R0;
   
-  Keil_SwitchDispatch16(Keys_S20,Keys_S21);
+  Keil_SwitchDispatch16((byte)Keys,Keys._0_1_);
   uVar1 = P0;
   nop();
   *in_R0 = *in_R0 + -1;
@@ -1630,7 +1630,7 @@ void Setpoint_Edit(void)
   }
   DispValue._0_1_ = Setpoint_EditBuf._0_1_;
   DispValue._1_1_ = Setpoint_EditBuf._1_1_;
-  ScreenNum = 4;
+  ScreenNum = ScreenNum_TemperatureBlink;
   Led_Temperatur = Tick_1Hz_Blink & 1;
   return;
 }
@@ -1658,7 +1658,7 @@ void Prog_EditOnTime(void)
   undefined1 in_R7;
   byte bVar6;
   
-  Keil_SwitchDispatch16(Keys_S20,Keys_S21);
+  Keil_SwitchDispatch16((byte)Keys,Keys._0_1_);
   Setpoint_Edit();
   if (in_R1 != -0x80) {
     nop();
@@ -1697,7 +1697,7 @@ void Prog_EditOnTime(void)
   else {
     LedMatrixIdx_Row3 = Prog_EditIndex;
   }
-  if (Keys_S20 == 0x8c && Keys_S21 == 0) {
+  if ((byte)Keys == 0x8c && Keys._0_1_ == 0) {
     if (Tick_100ms_RepeatPhase == '\0') {
       LedMatrixIdx_Row1or2 = 0;
       LedMatrixIdx_Row3 = 0;
@@ -1708,45 +1708,45 @@ void Prog_EditOnTime(void)
     }
   }
   if (ErrorCode != '\0') {
-    ScreenNum = 5;
+    ScreenNum = ScreenNum_Fault;
     DispValue._1_1_ = ErrorCode;
     DispValue._0_1_ = 0;
     return;
   }
-  if ((Keys_S20 != 2 || Keys_S21 != 0) && (Keys_S20 != 1 || Keys_S21 != 0)) {
+  if (((byte)Keys != 2 || Keys._0_1_ != 0) && ((byte)Keys != 1 || Keys._0_1_ != 0)) {
     if (Tick_5s_Alternate != '\0') {
       DispValue._0_1_ = Temperature._0_1_;
       DispValue._1_1_ = (undefined1)Temperature;
-      ScreenNum = 3;
+      ScreenNum = ScreenNum_Temperature;
       return;
     }
     RTC_GetMinutesSinceMidnight();
     DispValue._0_1_ = in_R6;
     DispValue._1_1_ = in_R7;
-    ScreenNum = 1;
+    ScreenNum = ScreenNum_Clock;
     return;
   }
-  if (Keys_S20 == 2 && Keys_S21 == 0) {
+  if ((byte)Keys == 2 && Keys._0_1_ == 0) {
     RTC_GetMinutesSinceMidnight();
-    ScreenNum = 1;
+    ScreenNum = ScreenNum_Clock;
     DispValue._0_1_ = in_R6;
     DispValue._1_1_ = in_R7;
   }
-  if (Keys_S20 == 1 && Keys_S21 == 0) {
+  if ((byte)Keys == 1 && Keys._0_1_ == 0) {
     Ptr_Setpoint._0_1_ = 7;
     Ptr_Setpoint._1_1_ = 0xf0;
     DispValue._0_1_ = Nvram_Setpoint._0_1_;
     DispValue._1_1_ = Nvram_Setpoint._1_1_;
-    ScreenNum = 3;
+    ScreenNum = ScreenNum_Temperature;
   }
-  bVar6 = Keys_S20 ^ 4;
+  bVar6 = (byte)Keys ^ 4;
   if (bVar6 == 0) {
-    bVar6 = Keys_S21 ^ 0x80;
+    bVar6 = Keys._0_1_ ^ 0x80;
   }
   if (bVar6 != 0) {
-    bVar6 = Keys_S20 ^ 8;
+    bVar6 = (byte)Keys ^ 8;
     if (bVar6 == 0) {
-      bVar6 = Keys_S21 ^ 0x80;
+      bVar6 = Keys._0_1_ ^ 0x80;
     }
     if (bVar6 != 0) {
       return;
@@ -1754,7 +1754,7 @@ void Prog_EditOnTime(void)
   }
   DispValue._0_1_ = Fragrance_Amount._0_1_;
   DispValue._1_1_ = Fragrance_Amount._1_1_;
-  ScreenNum = 0xb;
+  ScreenNum = ScreenNum_ValueBlink;
   return;
 }
 
@@ -1782,7 +1782,7 @@ void Prog_EditOffTime(void)
   char cVar8;
   
   cVar6 = (char)((ushort)in_R6R7 >> 8);
-  cVar8 = Keil_SwitchDispatch16(Keys_S20,Keys_S21);
+  cVar8 = Keil_SwitchDispatch16((byte)Keys,Keys._0_1_);
   uVar3 = P0;
   if (in_R3 == '\x01') {
     uVar7 = CONCAT11(cVar6 + '\x03',uVar3);
@@ -1835,7 +1835,7 @@ void Prog_EditFragrance(void)
   byte bVar7;
   undefined2 in_R6R7;
   
-  Keil_SwitchDispatch16(Keys_S20,Keys_S21);
+  Keil_SwitchDispatch16((byte)Keys,Keys._0_1_);
   if (Tick_1Hz_Blink == '\0') {
     if (Led_Uhrzeit != '\x01') goto code_c0x0f44;
     bVar5 = (byte)((ushort)in_R6R7 >> 8);
@@ -1913,7 +1913,7 @@ void Prog_DriveMatrixAndDispatch(void)
   Led_Duft = 0;
   Led_Hand = 0;
   LedMatrixIdx_Row1or2 = '\0';
-  ScreenNum = 2;
+  ScreenNum = ScreenNum_ClockBlink;
   Led_Raute = RauteLedFlashTimer != '\0';
   if ((bool)Led_Raute) {
     RauteLedFlashTimer = RauteLedFlashTimer + -1;
@@ -1931,10 +1931,10 @@ void Prog_DriveMatrixAndDispatch(void)
     cVar1 = *(char *)CONCAT11(Ptr_Prog._0_1_ - (((0xfb < (byte)Ptr_Prog) << 7) >> 7),
                               (byte)Ptr_Prog + 4);
     if (cVar1 == '\x01') {
-      ScreenNum = 9;
+      ScreenNum = ScreenNum_ProgFragranceOn;
     }
     else if (cVar1 == '\0') {
-      ScreenNum = 10;
+      ScreenNum = ScreenNum_ProgFragranceOff;
     }
     Led_Duft = Tick_1Hz_Blink & 1;
     LedMatrixIdx_Row3 = Prog_EditIndex;
@@ -1977,8 +1977,8 @@ void Error_DisplayAndAck(void)
 {
   DispValue._0_1_ = 0;
   DispValue._1_1_ = ErrorCode;
-  ScreenNum = 5;
-  if ((Keys_S20 == -0x80) && (Keys_S21 == -0x80)) {
+  ScreenNum = ScreenNum_Fault;
+  if (((char)Keys == -0x80) && (Keys._0_1_ == -0x80)) {
     ErrorCode = 0;
     UiState = UiState_Normal;
     RauteLedFlashTimer = 0x28;
@@ -2035,7 +2035,7 @@ void NVRAM_LoadFactoryDefaults(void)
   Ptr_RtcMonth._1_1_ = 0xfe;
   Ptr_RtcYear._0_1_ = 7;
   Ptr_RtcYear._1_1_ = 0xff;
-  ScreenNum = 0;
+  ScreenNum = ScreenNum_Dashes;
   LedMatrixIdx_Row1or2 = 0;
   LedMatrixIdx_Row3 = 0;
   borrow = '\x01';
@@ -2621,9 +2621,9 @@ void Panel_WriteLeds_PCF8574(void)
 void Panel_ReadKeys_PCF8574(void)
 
 {
-  Keys_S21 = Keys_S21 & 0x7f;
-  KeysPrev_S21 = KeysStable_S21;
-  KeysPrev_S20 = KeysStable_S20;
+  Keys._0_1_ = Keys._0_1_ & 0x7f;
+  KeysPrev._0_1_ = KeysStable._0_1_;
+  KeysPrev._1_1_ = (byte)KeysStable;
   Scratch_Bool = 0;
   I2C_Start_SendAddr(0x21,1);
   I2C_SendNackOrBit = 1;
@@ -2639,12 +2639,12 @@ void Panel_ReadKeys_PCF8574(void)
   KeysNew_S20 = KeysNew_S20 | ~I2C_RxByte;
   Scratch_Bool = Panel_I2C_AckBit != '\0' | Scratch_Bool & 1;
   if ((char)((Scratch_Bool ^ 1) << 7) < '\0') {
-    KeysStable_S21 = KeysNew_S21;
-    KeysStable_S20 = KeysNew_S20;
+    KeysStable._0_1_ = KeysNew_S21;
+    KeysStable._1_1_ = KeysNew_S20;
   }
-  if ((((char)((Scratch_Bool ^ 1) << 7) < '\0') && (KeysStable_S20 == KeysPrev_S20)) &&
-     (KeysStable_S21 == KeysPrev_S21)) {
-    if ((KeysStable_S20 == Keys_S20) && (KeysStable_S21 == Keys_S21)) {
+  if ((((char)((Scratch_Bool ^ 1) << 7) < '\0') && ((byte)KeysStable == (byte)KeysPrev)) &&
+     (KeysStable._0_1_ == KeysPrev._0_1_)) {
+    if (((byte)KeysStable == (byte)Keys) && (KeysStable._0_1_ == Keys._0_1_)) {
       if (KeyHoldCount._0_1_ < 0xffU - ((((char)KeyHoldCount != -1) << 7) >> 7)) {
         KeyHoldCount._1_1_ = (char)KeyHoldCount + '\x01';
         if ((char)KeyHoldCount == '\0') {
@@ -2655,9 +2655,9 @@ void Panel_ReadKeys_PCF8574(void)
     }
     else {
       KeyHoldCount._0_1_ = 0;
-      KeyHoldCount._1_1_ = '\0';
-      Keys_S21 = KeysStable_S21 | 0x80;
-      Keys_S20 = KeysStable_S20;
+      KeyHoldCount._1_1_ = 0;
+      Keys._0_1_ = KeysStable._0_1_ | 0x80;
+      Keys._1_1_ = (byte)KeysStable;
     }
   }
   return;
@@ -2696,10 +2696,10 @@ void Panel_Update(void)
 
 {
   Blink_ColonOff = 0;
-  if (ScreenNum < 12) {
+  if (ScreenNum < ScreenNum_COUNT) {
                     /* WARNING: Could not recover jumptable at 0x166a. Too many branches */
                     /* WARNING: Treating indirect jump as call */
-    (*(code *)((ushort)(ScreenNum * '\x03') + 0x166b))();
+    (*(code *)((ushort)(ScreenNum * 3) + 0x166b))();
     return;
   }
   Panel_WriteDisplay_SAA1064();
@@ -3627,7 +3627,7 @@ void Outputs_AllOff(void)
 {
   DispValue._0_1_ = 0;
   DispValue._1_1_ = 0;
-  ScreenNum = 0;
+  ScreenNum = ScreenNum_Dashes;
   LedMatrixIdx_Row1or2 = 0;
   LedMatrixIdx_Row3 = 0;
   Led_Automatik = 0;
@@ -4172,7 +4172,7 @@ void Key_ToggleHelper(byte arg7,byte arg5,byte arg3)
   
   Scratch16._0_1_ = arg5;
   Scratch16._1_1_ = arg3;
-  Keil_SwitchDispatch16(Keys_S20,Keys_S21);
+  Keil_SwitchDispatch16((byte)Keys,Keys._0_1_);
   if (ToggleHelper_Result != '\x01') {
     ToggleHelper_CountB = ToggleHelper_CountB + 1;
   }
@@ -4186,7 +4186,7 @@ void Key_ToggleHelper(byte arg7,byte arg5,byte arg3)
     ToggleHelper_CountA = 0;
     ToggleHelper_Result = '\0';
   }
-  ScreenNum = 8;
+  ScreenNum = ScreenNum_Value;
   bVar1 = (byte)((ushort)ServiceMenuIndex * 100);
   DispValue._1_1_ = bVar1 + BANK0_R4;
   DispValue._0_1_ =
@@ -4222,14 +4222,14 @@ void Service_EditByteParam(byte memtype,ushort addr,byte minValue)
   Scratch16._1_1_ = (undefined1)addr;
   Scratch76 = (undefined1)(addr >> 8);
   Scratch16._0_1_ = memtype;
-  Keil_SwitchDispatch16(Keys_S20,Keys_S21);
+  Keil_SwitchDispatch16((byte)Keys,Keys._0_1_);
   addr_00 = CONCAT11(Scratch76,(undefined1)Scratch16);
   bVar2 = Scratch16._0_1_;
   bVar1 = Keil_LoadViaGenericPtr(Scratch16._0_1_,addr_00);
   if (bVar1 < Service_MaxValue) {
     Keil_AddToViaGenericPtr(1,bVar2,addr_00);
   }
-  ScreenNum = 8;
+  ScreenNum = ScreenNum_Value;
   bVar2 = Keil_LoadViaGenericPtr(Scratch16._0_1_,CONCAT11(Scratch76,(undefined1)Scratch16));
   bVar1 = (byte)((ushort)ServiceMenuIndex * 100);
   DispValue._1_1_ = bVar1 + bVar2;
@@ -4256,7 +4256,7 @@ void Service_EditByteParam(byte memtype,ushort addr,byte minValue)
 void Service_EditTempTrim(void)
 
 {
-  Keil_SwitchDispatch16(Keys_S20,Keys_S21);
+  Keil_SwitchDispatch16((byte)Keys,Keys._0_1_);
   return;
 }
 

@@ -35,11 +35,11 @@ void Auto_EvaluateSchedule(void)
         totalSpan = 0;
 
         for (i = 1; i <= 4; i++) {
-            totalSpan += prog->off_time - prog->on_time;
+            totalSpan += BE16(prog->off_time) - BE16(prog->on_time);
 
-            if (now >= prog->on_time && now < prog->off_time) {
+            if (now >= BE16(prog->on_time) && now < BE16(prog->off_time)) {
                 SteamDemand = 1;
-                Setpoint = Nvram_Setpoint;
+                Setpoint = BE16(Nvram_Setpoint);
                 if (prog->fragrance == 1)
                     Prog_FragranceEnabled = 1;
                 else if (prog->fragrance == 0)
@@ -61,7 +61,7 @@ void Auto_EvaluateSchedule(void)
 
     } else {
         /* manual mode: the Hand key toggles steam */
-        Setpoint = Nvram_Setpoint;
+        Setpoint = BE16(Nvram_Setpoint);
 
         if (Keys == (KEY_EDGE | KEY_HAND))
             SteamDemand = !Req_P4_6_Steam_On;
@@ -79,9 +79,9 @@ void Auto_EvaluateSchedule(void)
  * 50 s, 1 gives 99 s. */
 void FragrancePump_DoseTimer(void)
 {
-    Fragrance_Amount  = Nvram_FragranceAmount;
-    Fragrance_EditBuf = Nvram_FragranceAmount;
-    FragrancePeriod   = Nvram_FragranceAmount * PASSES_PER_SECOND;
+    Fragrance_Amount  = BE16(Nvram_FragranceAmount);
+    Fragrance_EditBuf = BE16(Nvram_FragranceAmount);
+    FragrancePeriod   = BE16(Nvram_FragranceAmount) * PASSES_PER_SECOND;
 
     if (!SteamDemand) {
         Prog_FragranceEnabled = 0;

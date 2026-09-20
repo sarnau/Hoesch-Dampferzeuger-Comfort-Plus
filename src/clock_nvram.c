@@ -116,14 +116,14 @@ void NVRAM_ValidateAll(void)
     ok = ((Nvram_AutoModeFlag == 1 && Nvram_AutoModeFlagInv == 0) ||
           (Nvram_AutoModeFlag == 0 && Nvram_AutoModeFlagInv == 1));
 
-    ok &= (Nvram_Setpoint >= 100 && Nvram_Setpoint <= 700);
+    ok &= (BE16(Nvram_Setpoint) >= 100 && BE16(Nvram_Setpoint) <= 700);
 
     prevOff = 0;
     prog = &Nvram_Prog1;
     for (i = 1; i <= 4; i++) {
-        ok &= (prog->on_time >= prevOff);
-        ok &= (prog->off_time >= prog->on_time);
-        prevOff = prog->off_time;
+        ok &= (BE16(prog->on_time) >= prevOff);
+        ok &= (BE16(prog->off_time) >= BE16(prog->on_time));
+        prevOff = BE16(prog->off_time);
         prog++;
     }
     ok &= (prevOff <= MINUTES_PER_DAY);
@@ -164,14 +164,14 @@ void NVRAM_LoadFactoryDefaults(void)
 
     prog = &Nvram_Prog1;
     for (i = 1; i <= 4; i++) {
-        prog->on_time   = 0;
-        prog->off_time  = 0;
+        BE16_SET(prog->on_time,  0);
+        BE16_SET(prog->off_time, 0);
         prog->fragrance = 1;
         prog++;
     }
 
-    Nvram_Setpoint        = 480;    /* 48.0 C, the documented default */
-    Nvram_FragranceAmount = 50;     /* the documented default dose    */
+    BE16_SET(Nvram_Setpoint,        480);   /* 48.0 C, documented default */
+    BE16_SET(Nvram_FragranceAmount,  50);   /* documented default dose    */
 
     if (Defaults_StepCount == 0) {
         Rtc_Control  = 0x80;                /* WRITE */

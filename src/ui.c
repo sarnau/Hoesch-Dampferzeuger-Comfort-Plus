@@ -219,7 +219,7 @@ void Key_Duft_BeginAmountEdit(void)
 
 void Setpoint_BeginEdit(void)
 {
-    Setpoint_EditBuf = Nvram_Setpoint;
+    Setpoint_EditBuf = BE16(Nvram_Setpoint);
     UiState          = UiState_SetpointEdit;
 }
 
@@ -372,7 +372,7 @@ void Setpoint_Edit(void)
         break;
 
     case KEY_EDGE | KEY_RAUTE:
-        Nvram_Setpoint     = Setpoint_EditBuf;
+        BE16_SET(Nvram_Setpoint, Setpoint_EditBuf);
         RauteLedFlashTimer = 40;
         UiState            = UiState_Normal;
         break;
@@ -513,7 +513,7 @@ void Fragrance_AmountEdit(void)
 
     case KEY_NONE:                          /* 5 s of silence saves it */
         if (KeyHoldCount > AUTOSAVE_5S) {
-            Nvram_FragranceAmount = Fragrance_EditBuf;
+            BE16_SET(Nvram_FragranceAmount, Fragrance_EditBuf);
             UiState               = UiState_Normal;
         }
         Fragrance_ClampAndShow();
@@ -551,22 +551,27 @@ void Fragrance_AmountEdit(void)
 #define PROG_STEP_MIN   15
 
 /* add step, and undo the carry if it rolled into the next hour */
-static void Prog_AddWithinHour(unsigned int xdata *value, unsigned int step)
+static void Prog_AddWithinHour(be16 xdata *value, unsigned int step)
 {
+    unsigned int  v = BE16(*value);
     unsigned char hourBefore, hourAfter;
 
-    hourBefore = *value / 60;
-    *value += step;
-    hourAfter  = *value / 60;
+    hourBefore = v / 60;
+    v += step;
+    hourAfter  = v / 60;
 
     if (hourAfter > hourBefore)
-        *value -= 60;
+        v -= 60;
+
+    BE16_SET(*value, v);
 }
 
-static void Prog_ClampToFloor(unsigned int xdata *value)
+static void Prog_ClampToFloor(be16 xdata *value)
 {
-    if (*value > MINUTES_IN_DAY || *value < Prog_TimeFloor)
-        *value = Prog_TimeFloor;
+    unsigned int v = BE16(*value);
+
+    if (v > MINUTES_IN_DAY || v < Prog_TimeFloor)
+        BE16_SET(*value, Prog_TimeFloor);
 }
 
 void Prog_EditOnTime(void)
@@ -574,7 +579,7 @@ void Prog_EditOnTime(void)
     switch (Keys) {
 
     case KEY_EDGE | KEY_UP:
-        Ptr_Prog->on_time += PROG_STEP_HOUR;
+        BE16_SET(Ptr_Prog->on_time, BE16(Ptr_Prog->on_time) + PROG_STEP_HOUR);
         break;
 
     case KEY_EDGE | KEY_DOWN:
@@ -582,7 +587,7 @@ void Prog_EditOnTime(void)
         break;
 
     case KEY_EDGE | KEY_RAUTE:              /* accept, move to the OFF time */
-        Prog_TimeFloor     = Ptr_Prog->on_time;
+        Prog_TimeFloor     = BE16(Ptr_Prog->on_time);
         Prog_EditStep      = 0;
         RauteLedFlashTimer = 40;
         break;
@@ -590,7 +595,7 @@ void Prog_EditOnTime(void)
     case KEY_UP:
         Key_FastRepeatTick();
         if (Scratch_Bool)
-            Ptr_Prog->on_time += PROG_STEP_HOUR;
+            BE16_SET(Ptr_Prog->on_time, BE16(Ptr_Prog->on_time) + PROG_STEP_HOUR);
         break;
 
     case KEY_DOWN:
@@ -611,7 +616,7 @@ void Prog_EditOffTime(void)
     switch (Keys) {
 
     case KEY_EDGE | KEY_UP:
-        Ptr_Prog->off_time += PROG_STEP_HOUR;
+        BE16_SET(Ptr_Prog->off_time, BE16(Ptr_Prog->off_time) + PROG_STEP_HOUR);
         break;
 
     case KEY_EDGE | KEY_DOWN:
@@ -626,7 +631,7 @@ void Prog_EditOffTime(void)
     case KEY_UP:
         Key_FastRepeatTick();
         if (Scratch_Bool)
-            Ptr_Prog->off_time += PROG_STEP_HOUR;
+            BE16_SET(Ptr_Prog->off_time, BE16(Ptr_Prog->off_time) + PROG_STEP_HOUR);
         break;
 
     case KEY_DOWN:
@@ -654,7 +659,7 @@ void Prog_EditFragrance(void)
         if (Prog_EditIndex >= 4) {
             UiState = UiState_Normal;
         } else {
-            Prog_TimeFloor = Ptr_Prog->off_time;
+            Prog_TimeFloor = BE16(Ptr_Prog->off_time);
             Prog_EditIndex++;
             Ptr_Prog++;
             Prog_EditStep = 1;
@@ -690,13 +695,13 @@ void Prog_DriveMatrixAndDispatch(void)
     switch (Prog_EditStep) {
 
     case 1:                                         /* ON time, row 1 */
-        DispValue            = Ptr_Prog->on_time;
+        DispValue            = BE16(Ptr_Prog->on_time);
         LedMatrixIdx_Row1or2 = Prog_EditIndex;
         Prog_EditOnTime();
         break;
 
     case 0:                                         /* OFF time, row 2 */
-        DispValue            = Ptr_Prog->off_time;
+        DispValue            = BE16(Ptr_Prog->off_time);
         LedMatrixIdx_Row1or2 = Prog_EditIndex + 4;
         Prog_EditOffTime();
         break;

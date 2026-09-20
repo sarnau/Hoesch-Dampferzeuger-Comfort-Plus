@@ -23,10 +23,35 @@
 #  define ISR(n)     interrupt n
 #endif
 
+/* A 16-bit value stored BIG-ENDIAN, high byte first.
+ *
+ * Everything that survives a power cut must use this rather than a plain int.
+ * Keil C51 stores integers big-endian and SDCC stores them little-endian, so a
+ * plain int is written one way round by the original firmware and the other
+ * way round by this reconstruction - and the battery-backed NVRAM keeps
+ * whichever got there last. The user's setpoint would come back as a
+ * different temperature after a firmware change.
+ *
+ * Working variables are exempt: they are rebuilt from the initialisation
+ * table on every reset, so only self-consistency matters for them, and
+ * leaving them as plain ints keeps the code readable.
+ */
+typedef struct {
+    unsigned char hi;
+    unsigned char lo;
+} be16;
+
+#define BE16(x)             (((unsigned int)(x).hi << 8) | (x).lo)
+#define BE16_SET(x, v)      do {                                \
+        unsigned int be16_v_ = (v);                             \
+        (x).hi = (unsigned char)(be16_v_ >> 8);                 \
+        (x).lo = (unsigned char)(be16_v_);                      \
+    } while (0)
+
 /* One programme record in the TimeKeeper, 5 bytes. */
 typedef struct {
-    unsigned int  on_time;      /* minutes since midnight */
-    unsigned int  off_time;
+    be16          on_time;      /* minutes since midnight, big-endian */
+    be16          off_time;
     unsigned char fragrance;
 } SteamProgramme;
 
@@ -1058,14 +1083,14 @@ __xdata __at (0x07AF) SteamProgramme Nvram_Prog4;
 xdata  SteamProgramme   Nvram_Prog4                _at_ 0x07AF;
 #endif
 #ifdef __SDCC
-__xdata __at (0x07C0) unsigned int Nvram_FragranceAmount;
+__xdata __at (0x07C0) be16 Nvram_FragranceAmount;
 #else
-xdata  unsigned int    Nvram_FragranceAmount      _at_ 0x07C0;
+xdata  be16            Nvram_FragranceAmount      _at_ 0x07C0;
 #endif
 #ifdef __SDCC
-__xdata __at (0x07F0) unsigned int Nvram_Setpoint;
+__xdata __at (0x07F0) be16 Nvram_Setpoint;
 #else
-xdata  unsigned int    Nvram_Setpoint             _at_ 0x07F0;
+xdata  be16            Nvram_Setpoint             _at_ 0x07F0;
 #endif
 #ifdef __SDCC
 __xdata __at (0x07F8) unsigned char Rtc_Control;

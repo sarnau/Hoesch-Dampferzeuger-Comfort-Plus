@@ -115,9 +115,47 @@ missing.
 
 XDATA differences fell from 46 bytes to 12.
 
-### 5. What is left is byte order, and it is explained
+### 5. The persistent fields were byte-swapped (fixed)
 
-    IRAM   40 differ - all accounted for:
+`Temp_Linearised` read `03 0C` in the original and `0C 03` in the
+reconstruction — the same 780, opposite order. So the temperature was never
+computed wrongly; once the init table was in place, the whole remaining
+difference was endianness.
+
+Keil C51 stores 16-bit values big-endian and SDCC stores them little-endian.
+That does not matter for working variables, which the init table rebuilds on
+every reset — only self-consistency matters there. It matters a great deal for
+`Nvram_Setpoint`, `Nvram_FragranceAmount` and the four programme records,
+because those live in the battery-backed NVRAM and outlive the firmware that
+wrote them. An SDCC build would hand the user back a different setpoint.
+
+Fixed with an explicit big-endian type, so the program is correct under either
+compiler rather than only under the one the original used:
+
+```c
+typedef struct { unsigned char hi, lo; } be16;
+
+#define BE16(x)          (((unsigned int)(x).hi << 8) | (x).lo)
+#define BE16_SET(x, v)   do { ... } while (0)
+```
+
+`Nvram_Setpoint`, `Nvram_FragranceAmount` and `SteamProgramme`'s two times are
+now `be16`, and the 33 places that touch them go through the accessors. Working
+variables are deliberately left as plain ints; making them `be16` too would
+cost a lot of readability for no behavioural gain, and that exemption is stated
+where the type is defined.
+
+Verified directly:
+
+    Nvram_Setpoint         0x07F0   original 01 E0   reconstruction 01 E0   MATCH
+    Nvram_FragranceAmount  0x07C0   original 00 32   reconstruction 00 32   MATCH
+    Nvram_Prog1.on_time    0x07A0   original 00 00   reconstruction 00 00   MATCH
+    Nvram_Prog1.off_time   0x07A2   original 00 00   reconstruction 00 00   MATCH
+    Nvram_AutoModeFlag     0x0790   original 00 01   reconstruction 00 01   MATCH
+
+### Where it stands
+
+    IRAM   40 differ - none unexplained
              26  Ptr_* pairs, absent from the reconstruction by design
               7  register bank 0
               3  the stack itself
@@ -125,29 +163,21 @@ XDATA differences fell from 46 bytes to 12.
               1  I2C scratch bits
               1  timebase counter (cycle-count dependent)
 
-    XDATA  12 differ:
-             10  byte-swapped 16-bit values
-              2  Loopback_HighCount (counts passes; cycle-dependent)
+    XDATA   8 differ - none unexplained
+              6  working variables, byte order exempt by design
+              2  loopback counter (counts passes; cycle-dependent)
 
     P4      matches exactly
 
-`Temp_Linearised` reads `03 0C` in the original and `0C 03` in the
-reconstruction — the same 780, opposite order. So the temperature was never
-computed wrongly; once the init table was there, the whole remaining difference
-in the temperature path was endianness.
+Every difference between the two images is now either transient state, a
+deliberate simplification, or a consequence of the two builds not executing the
+same number of cycles. Nothing is unaccounted for.
 
-**That is the one defect still open.** Keil C51 stores 16-bit values big-endian
-and SDCC stores them little-endian. It does not matter for working variables,
-which are rebuilt every reset, but `Nvram_Setpoint`, `Nvram_FragranceAmount`
-and the programme times **persist in the battery-backed NVRAM**, so an SDCC
-build would write the user's saved settings back in the wrong order.
-
-The reconstruction is written in Keil dialect, where the plain `unsigned int`
-declarations are correct; the fault appears only in the SDCC build. Fixing it
-properly means routing the persistent fields through explicit big-endian
-accessors at 33 call sites, which costs readability in a reconstruction whose
-purpose is to be read. That trade-off is left open rather than decided
-silently.
+That is as close as this method can get. It is **not** proof the reconstruction
+is correct: the hardware model is crude, only one scenario is exercised — blank
+NVRAM, no keys, no sensors — and 100 passes is two and a half seconds of
+machine time. Driving the key inputs and seeding a valid NVRAM would exercise
+the editors and the scheduler, which this has not touched at all.
 
 There is a deeper point underneath. The original fits its locals into the same
 `0x08`–`0x7C` space as its globals because BL51 *overlays* them along the call

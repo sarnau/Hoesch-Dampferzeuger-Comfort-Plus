@@ -313,7 +313,7 @@ void Panel_BuildIndicatorFlags(void)
     }
 
     if (Keys == KEY_TEMPERATUR) {
-        DispValue = Nvram_Setpoint;     /* the SETPOINT, not the measurement */
+        DispValue = BE16(Nvram_Setpoint);   /* the SETPOINT, not the measurement */
         ScreenNum = ScreenNum_Temperature;
     }
 

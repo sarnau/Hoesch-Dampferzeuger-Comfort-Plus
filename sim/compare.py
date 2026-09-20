@@ -149,8 +149,15 @@ def classify(space, addr, names, oi=None, ri=None):
         return 'Ptr_* - not used by the reconstruction'
     if nm.startswith('Scratch') or prev.startswith('Scratch'):
         return 'scratch (transient)'
+    if space == 'XDATA' and addr < 0x0038:
+        # working variables are rebuilt from the init table on every reset, so
+        # their byte order only has to be self-consistent; they are left as
+        # plain ints deliberately, for readability
+        if nm.startswith('Loopback') or prev.startswith('Loopback'):
+            return 'loopback counter (cycle-count dependent)'
+        return 'working variable - byte order exempt by design'
     if oi is not None and ri is not None and byteswapped(addr, oi, ri):
-        return 'BYTE-SWAPPED 16-bit value'
+        return 'PERSISTENT FIELD BYTE-SWAPPED - a real defect'
 
     if nm.startswith('Ptr_'):
         return 'Ptr_* - not used by the reconstruction'

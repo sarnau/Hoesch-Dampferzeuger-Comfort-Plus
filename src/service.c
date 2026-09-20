@@ -22,12 +22,18 @@
 #define SVC_OUT_LAST    0x60
 #define SVC_WRAP        0x61
 
-#define TOGGLE_PRESSES  3       /* presses of UP needed to assert an output */
+#define TOGGLE_REARM    4       /* UP re-arms only while CountB is below this */
 #define TOGGLE_TIMEOUT  0x78    /* 120 passes = 3 s, then it drops out again */
 
-/* An output-exercise item: three presses of UP assert it, it drops out by
- * itself after 3 s, and '#' moves to the next item. The caller copies the
- * result into whichever want-flag and LED the item exercises. */
+/* An output-exercise item: UP asserts the output, it drops out by itself after
+ * 3 s, and '#' moves to the next item. The caller copies the result into
+ * whichever want-flag and LED the item exercises.
+ *
+ * Note the sense of the counter. The FIRST press asserts - the test is
+ * CountB < 4, not CountB >= 3 - and CountB then limits how many times the
+ * output may be re-armed before '#' resets it. An earlier reconstruction had
+ * this inverted, so nothing came on at all; simulation caught it as P4 reading
+ * 0x3F in the original (steam and heater energised) against 0xFF here. */
 void Key_ToggleHelper(unsigned char shown)
 {
     switch (Keys) {
@@ -35,7 +41,7 @@ void Key_ToggleHelper(unsigned char shown)
     case KEY_EDGE | KEY_UP:
         if (!ToggleHelper_Result)
             ToggleHelper_CountB++;
-        if (ToggleHelper_CountB >= TOGGLE_PRESSES) {
+        if (ToggleHelper_CountB < TOGGLE_REARM) {
             ToggleHelper_Result = 1;
             shown = 1;
         }

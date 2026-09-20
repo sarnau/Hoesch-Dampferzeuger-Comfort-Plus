@@ -65,7 +65,8 @@ def ghidra_functions():
             fn[int(a, 16)] = nm
     return fn
 
-def cover(script, passes, sync, every=None, budget=4000):
+def cover(script, passes, sync, every=None, budget=4000,
+          post_at=None, post=None):
     fn = ghidra_functions()
     s = Sim('orig.hex')
     s.cmd('reset')
@@ -73,8 +74,13 @@ def cover(script, passes, sync, every=None, budget=4000):
         s.cmd('set mem xram 0x%04x 0x%02x' % (a, v))
     for a in fn:
         s.cmd('break 0x%04x' % a)
-    if sync not in fn:
+    keep = {ORIG[sync]}
+    if ORIG[sync] not in fn:
         s.cmd('break 0x%04x' % ORIG[sync])
+    if post_at:
+        keep.add(ORIG[post_at])
+        if ORIG[post_at] not in fn:
+            s.cmd('break 0x%04x' % ORIG[post_at])
     seen, p, stops = set(), 0, 0
     while p < passes and stops < budget:
         out = s.cmd('run')
@@ -88,8 +94,10 @@ def cover(script, passes, sync, every=None, budget=4000):
                 seen.add(pc)
                 # drop the breakpoint once seen: after the first few passes
                 # only the sync point still stops, which keeps this tractable
-                if pc != ORIG[sync]:
+                if pc not in keep:      # the sync points must keep firing
                     s.cmd('clear 0x%04x' % pc)
+        if post_at and pc == ORIG[post_at]:
+            s.cmd(post)
         if pc == ORIG[sync]:
             p += 1
             if every:
@@ -102,11 +110,13 @@ def cover(script, passes, sync, every=None, budget=4000):
 if __name__ == '__main__':
     fn = ghidra_functions()
     total = set()
-    runs = [(n, sc, ps, 'ControlLoop', None) for n, (sc, ps) in SCENARIOS.items()]
-    runs += [(n, sc, ps, 'Inputs_SampleAll', HOLD_P3_4_LOW)
-             for n, (sc, ps) in SERVICE.items()]
-    for name, script, passes, sync, every in runs:
-        seen, fns, done, stops = cover(script, passes, sync, every)
+    runs = [(n, sc, ps, 'ControlLoop', None, None, None)
+            for n, (sc, ps) in SCENARIOS.items()]
+    runs += [(n, sc, ps, 'ControlLoop', None, 'Loop_WaitTickAndDivide',
+              HOLD_P3_4_LOW) for n, (sc, ps) in SERVICE.items()]
+    for name, script, passes, sync, every, post_at, post in runs:
+        seen, fns, done, stops = cover(script, passes, sync, every,
+                                       post_at=post_at, post=post)
         total |= seen
         print('  %-38s %3d/%d functions  (%d passes, %d stops)'
               % (name, len(seen), len(fns), done, stops))

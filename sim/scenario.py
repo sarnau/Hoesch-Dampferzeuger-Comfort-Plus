@@ -33,16 +33,28 @@ NVRAM = {
     0x07F8: 0x00, 0x07F9: 0x00, 0x07FA: 0x30, 0x07FB: 0x07,   # ctrl,sec,min,hr BCD
 }
 
-def run(hexfile, watchdog, script, passes, dumps, big_endian=True, every=None):
+def run(hexfile, watchdog, script, passes, dumps, big_endian=True, every=None,
+        second=None, post=None):
     cmds = ['reset']
     cmds += ['set mem xram 0x%04x 0x%02x' % kv for kv in sorted(NVRAM.items())]
     cmds.append('break 0x%04x' % watchdog)
+    if second is not None:
+        # Two stops per pass, in a fixed order: the sync point, then the second
+        # one later in the same pass. That lets a scenario act at two different
+        # moments - needed for service mode, where the keys must be injected
+        # after Panel_ReadKeys_PCF8574 has cleared the edge bit, but P3.4 must
+        # be driven after Watchdog_ServiceAndCheck has raised the port again.
+        cmds.append('break 0x%04x' % second)
     for p in range(1, passes + 1):
         cmds.append('run')
         if every:
             cmds.append(every)
         for act in script.get(p, []):
             cmds.append(act(big_endian))
+        if second is not None:
+            cmds.append('run')
+            if post:
+                cmds.append(post)
     # the 'set mem' echoes look exactly like dump output, so mark the sections
     marked = []
     for tag, d in zip(('IRAM', 'XDATA', 'SFR'), dumps):
@@ -87,6 +99,21 @@ def press(keys, hold=None):
     return [build]
 
 HOLD_P3_4_LOW = 'set mem sfr 0xb0 0xef'      # P3.4 low, the Service jumper
+
+def poke(space, addr, *vals):
+    """write raw bytes; space is 'iram' or 'xram'"""
+    def build(big_endian):
+        return 'set mem %s 0x%02x %s' % (space, addr,
+                                         ' '.join('0x%02x' % v for v in vals))
+    return [build]
+
+def poke16(space, addr, value):
+    """write a 16-bit WORKING variable in the target build's own byte order"""
+    def build(big_endian):
+        hi, lo = (value >> 8) & 0xFF, value & 0xFF
+        a, b = (hi, lo) if big_endian else (lo, hi)
+        return 'set mem %s 0x%02x 0x%02x 0x%02x' % (space, addr, a, b)
+    return [build]
 
 SCENARIOS = {
   'boot with valid NVRAM': ({}, 60),
@@ -138,19 +165,84 @@ SCENARIOS = {
       38: press(KEY['EDGE'] | KEY['RAUTE']),     # accept -> next programme
       40: press(KEY['NONE']),
   }, 60),
+
+  # --- closing the coverage gaps -------------------------------------------
+
+  # Uhrzeit held 2 s enters the clock editor; then hours, minutes, save.
+  'clock editor: set the time': ({
+      10: press(KEY['UHRZEIT'], hold=80),
+      12: press(KEY['NONE'], hold=0),
+      14: press(KEY['EDGE'] | KEY['UP']),        # +1 hour
+      16: press(KEY['NONE']),
+      18: press(KEY['EDGE'] | KEY['DOWN']),      # +1 minute
+      20: press(KEY['NONE']),
+      22: press(KEY['EDGE'] | KEY['RAUTE']),     # save -> RTC_SetTimeOfDay
+      24: press(KEY['NONE']),
+  }, 40),
+
+  # An arrow TAP from the normal screen goes straight to the fragrance amount.
+  'fragrance editor: change the dose': ({
+      10: press(KEY['EDGE'] | KEY['UP']),        # enter, and raise the dose
+      12: press(KEY['NONE']),
+      14: press(KEY['EDGE'] | KEY['UP']),
+      16: press(KEY['NONE']),
+      18: press(KEY['EDGE'] | KEY['DOWN']),      # lower it again
+      20: press(KEY['NONE']),
+  }, 40),
+
+  # Duft held 2 s opens the priming screen; releasing leaves it.
+  'duft screen: prime the pump': ({
+      10: press(KEY['DUFT'], hold=80),
+      12: press(KEY['NONE'], hold=0),
+      14: press(KEY['DUFT']),                    # held: the screen stays up
+      20: press(KEY['NONE']),                    # released: back to normal
+  }, 40),
+
+  # The fault screen: set an error code and the state that displays it.
+  'fault screen: show and acknowledge': ({
+      5:  poke('iram', 0x45, 0x05) + poke('iram', 0x58, 0xFF),
+      15: press(KEY['EDGE'] | KEY['RAUTE']),     # '#' acknowledges
+      17: press(KEY['NONE']),
+  }, 30),
+
+  # The factory-defaults loader runs for 120 passes from UiState 7.
+  'defaults loader': ({
+      5: poke('iram', 0x58, 0x07),
+  }, 40),
+
+  # RunMode 1 is what the loopback detector sets; it routes ControlLoop to the
+  # relay test instead of the normal chain.
+  'factory relay test': ({
+      5: poke16('xram', 0x25, 1),
+  }, 30),
 }
+
 
 # scenarios that need a different synchronisation point, because what they
 # drive is overwritten by the time the watchdog runs
 SERVICE = {
-  'service menu: walk the items': ({
-      20: press(KEY['EDGE'] | KEY['RAUTE']),     # '#' advances the menu
-      22: press(KEY['NONE']),
-      26: press(KEY['EDGE'] | KEY['RAUTE']),
+  'service menu: edit the parameters': ({
+      10: press(KEY['EDGE'] | KEY['RAUTE']),     # item 0 -> 1 (pump dose)
+      12: press(KEY['NONE']),
+      14: press(KEY['EDGE'] | KEY['UP']),        # raise it
+      16: press(KEY['NONE']),
+      18: press(KEY['EDGE'] | KEY['RAUTE']),     # save -> Eep_WriteByteAt, -> 2
+      20: press(KEY['NONE']),
+      22: press(KEY['EDGE'] | KEY['RAUTE']),     # -> 3
+      24: press(KEY['NONE']),
+      26: press(KEY['EDGE'] | KEY['RAUTE']),     # -> 4, the temperature trim
       28: press(KEY['NONE']),
-      32: press(KEY['EDGE'] | KEY['UP']),        # raise the parameter
-      34: press(KEY['NONE']),
-  }, 50),
+      30: press(KEY['EDGE'] | KEY['UP']),        # trim +0.5 C
+      32: press(KEY['NONE']),
+      34: press(KEY['EDGE'] | KEY['RAUTE']),     # save -> item 9
+      36: press(KEY['NONE']),
+      38: press(KEY['EDGE'] | KEY['DOWN']),      # -> 0x5B, the output tests
+      40: press(KEY['NONE']),
+      42: press(KEY['EDGE'] | KEY['UP']),        # Key_ToggleHelper
+      44: press(KEY['NONE']),
+      46: press(KEY['EDGE'] | KEY['UP']),
+      48: press(KEY['NONE']),
+  }, 60),
 }
 
 PROG_WATCH = [('Nvram_Prog1.on',  'XDATA', 0x07A0, 2),
@@ -174,10 +266,13 @@ WATCH = [('Nvram_Setpoint', 'XDATA', 0x07F0, 2), ('Setpoint', 'IRAM', 0x4D, 2),
          ('ScreenNum', 'IRAM', 0x5D, 1), ('SteamDemand+flags', 'IRAM', 0x20, 1),
          ('Want_Light/Abluft', 'IRAM', 0x21, 1), ('P4', 'P4', 0xE8, 1)]
 
-def compare(name, script, passes, watch, sync, recon, every=None):
+def compare(name, script, passes, watch, sync, recon, every=None,
+            second=None, post=None):
     dumps = ['di 0x00 0x7f', 'dx 0x0000 0x07ff', 'ds 0xe8 0xe8']
-    o = run('orig.hex',  ORIG[sync],  script, passes, dumps, True,  every)
-    r = run('recon.hex', recon[sync], script, passes, dumps, False, every)
+    o = run('orig.hex',  ORIG[sync],  script, passes, dumps, True,  every,
+            ORIG[second] if second else None, post)
+    r = run('recon.hex', recon[sync], script, passes, dumps, False, every,
+            recon[second] if second else None, post)
     idx = {'IRAM': 0, 'XDATA': 1, 'P4': 2}
     print('\n%s  (%d passes, synced on %s)' % (name, passes, sync))
     bad = 0
@@ -208,8 +303,8 @@ def main():
         # on ControlLoop, not on the watchdog at the end of the pass.
         bad += compare(name, script, passes, w, 'ControlLoop', recon)
     for name, (script, passes) in SERVICE.items():
-        bad += compare(name, script, passes, SVC_WATCH, 'Inputs_SampleAll',
-                       recon, every=HOLD_P3_4_LOW)
+        bad += compare(name, script, passes, SVC_WATCH, 'ControlLoop', recon,
+                       second='Loop_WaitTickAndDivide', post=HOLD_P3_4_LOW)
     print('\n%s' % ('all watched values agree' if not bad
                      else '%d disagreements' % bad))
     return 1 if bad else 0

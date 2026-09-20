@@ -242,46 +242,48 @@ menu.
 
 ### Coverage
 
-`make coverage`, or `python3 coverage.py`. It measures how much of the
-**original** firmware the scenarios execute — the question being what fraction
-of the real machine the comparison actually reaches.
+`make coverage`. It measures how much of the **original** firmware the
+scenarios execute — the question being what fraction of the real machine the
+comparison actually reaches.
 
 uCsim records no hit counts and a breakpoint stops the run, so the simulator is
 driven interactively: a breakpoint on all 93 non-library function entries plus
-the scenario's synchronisation point, each stop read back and resumed, and each
-breakpoint cleared once first hit so the run does not bog down.
+the scenario's synchronisation points, each stop read back and resumed, and
+each breakpoint cleared once first hit. Without the clearing it is hopeless —
+about 1800 stops per scenario instead of 120.
 
-    boot with valid NVRAM                   60/93
-    raise the setpoint and save             64/93
-    lower the setpoint past its clamp       63/93
-    toggle the light                        60/93
-    toggle the fan                          60/93
-    programme editor: set programme 1       66/93
-    service menu: walk the items            62/93
-
-    union over all scenarios                71/93  =  76%
+    union over 13 scenarios                 93/93  =  100%
 
 **This is per function, which is an optimistic measure.** A function counts as
 covered if it is entered once, whatever branches inside it ran. `Panel_Update`
-counts as covered after one pass, although only one of its twelve screens
-executed; `Outputs_UpdateP4` counts as covered without any relay having been
-switched on. Treat 76% as an upper bound on what has really been compared.
+counts after one pass although only one of its twelve screens executed, and
+`Outputs_UpdateP4` counts without any relay having been switched. 100 % of
+functions is not 100 % of behaviour, and the state comparison only checks the
+points the scenarios stop at.
 
-The 22 that never execute fall into coherent groups, which says exactly what
-the scenarios are missing:
+Getting from the first measurement (76 %) to here needed seven more scenarios —
+the clock editor, the fragrance editor, the Duft screen, the fault screen, the
+defaults loader, the factory relay test and a service menu walk that actually
+edits parameters. Three needed state seeded after the initialisation table has
+run rather than key presses: `UiState = 0xFF` for the fault screen, `UiState =
+7` for the defaults loader, and `RunMode = 1` for the relay test.
 
-| group | functions | needs |
-|---|---|---|
-| clock editor | `Clock_Edit`, `Clock_PlusHour`, `Clock_PlusMinute`, `Clock_Save`, `Clock_WrapAndShow`, `RTC_SetTimeOfDay` | a 2 s hold of Uhrzeit |
-| fragrance editor | `Fragrance_AmountEdit`, `Fragrance_ClampAndShow`, `Fragrance_Plus1`, `Fragrance_Minus1` | an arrow tap from the normal screen |
-| Duft screen | `Key_Duft`, `Key_Duft_BeginAmountEdit` | a 2 s hold of Duft |
-| service parameters | `Service_EditByteParam`, `Service_EditTempTrim`, `Key_ToggleHelper`, `Eep_WriteByteAt` | advancing past service item 0 |
-| fault screen | `Error_DisplayAndAck` | an error code set |
-| factory test | `FactoryTest_RelaySequence` | the P3.1 to P3.0 loopback |
-| defaults loader | `NVRAM_LoadFactoryDefaults` | invalid NVRAM — covered by the blank-NVRAM run in `compare.py`, but not by these scenarios, which all seed a valid one |
-| display renderers | `Disp_ShowDashes`, `Disp_Render4Digit`, `Disp_Render4Digit_BlankLeading` | the screens that use them |
+The service menu needed something more. Its keys must be injected after
+`Panel_ReadKeys_PCF8574` has cleared the edge bit, but `P3.4` must be driven
+low after `Watchdog_ServiceAndCheck` has raised the port again — two different
+moments in the same pass. The harness therefore stops twice per pass, at
+`ControlLoop` and at `Loop_WaitTickAndDivide`.
 
-Most of those are a few lines of scenario each.
+### 8. Key_ToggleHelper had its arming condition inverted (fixed)
+
+The service menu's output tests never came on. The original arms on the FIRST
+press — the test is `CountB < 4`, and `CountB` then limits how many times the
+output may be re-armed before `#` resets it. The reconstruction had it as
+`CountB >= 3`, read as "three presses to assert", which is both inverted and
+the wrong bound.
+
+Caught as `P4` reading `0x3F` in the original — steam and heater energised by
+the test — against `0xFF` in the reconstruction.
 
 ### Where it stands
     IRAM   42 differ - none unexplained

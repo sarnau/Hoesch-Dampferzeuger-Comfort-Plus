@@ -372,13 +372,13 @@ The blocks come from Ghidra's own `BasicBlockModel`
 It runs every scenario in the repository, about sixty of them, and takes
 several minutes.
 
-    union over all scenarios and the jig       911 / 961 blocks  =  95 %
-    of the 50 not reached, provably unreachable          20
-    so, of the blocks that CAN run                911 / 941  =  97 %
+    union over all scenarios and the jig       917 / 961 blocks  =  95 %
+    of the 44 not reached, provably unreachable          24
+    so, of the blocks that CAN run                917 / 937  =  98 %
 
 Against 100 % of functions. That gap is the point of measuring it.
 
-Eleven rounds took it there, and the second is worth more than the number:
+Twelve rounds took it there, and the second is worth more than the number:
 
 | | blocks | one-sided |
 |---|---|---|
@@ -393,6 +393,7 @@ Eleven rounds took it there, and the second is worth more than the number:
 | the relay test's third-test rejections | 887 = 92 % | 74 |
 | run-on timers, manual mode, editor timeouts | 898 = 93 % | 71 |
 | the long tail: timeouts, wraps, taps | 911 = 95 % | 47 |
+| 16-bit carries, clamps, service timeouts | 917 = 95 % | 44 |
 
 **The isolated inputs.** `Auto_EvaluateSchedule` returns at its first line
 unless `P1.1` *Muenz* is made, so with it open the machine makes no steam, the
@@ -460,7 +461,7 @@ reached, `Restart` included — it exists only for the few instructions between
 
 ### What is still dark, and why
 
-50 blocks, and **twenty of them cannot run at all**. Those are worth
+44 blocks, and **twenty-four of them cannot run at all**. Those are worth
 separating out, because no scenario will ever reach them:
 
 * **ten** in `FactoryTest_RelaySequence` — each case inlines
@@ -480,6 +481,18 @@ separating out, because no scenario will ever reach them:
 * **two** in `TestMode_LoopbackDetect` (`1900`, `1914`) — the high-byte
   carries of the two 16-bit loopback counters, which reset at 8 and at 4/4,
   so neither low byte can wrap. The same shape as the ten above.
+* **three** in `Panel_BuildIndicatorFlags` (`0B0C`, `0B18`, `0B1E`) — the
+  "an arrow tap shows the fragrance amount" tail. Tracing the flow rather
+  than reading the C: `0B06` onwards is reached only when `Keys` is exactly
+  1 or 2, because every other value has already returned at `0ACD`, and the
+  tests there ask whether it is 4 or 8 with the edge bit set. The original's
+  own structure excludes it, and the reconstruction reproduces that
+  faithfully — the same `if` after the same early `return`.
+* **one** in `RTC_SetTimeOfDay` (`04D1`) — the arm that sets the M48T02's
+  ST bit and parks the crystal. The ROM has exactly one call to that
+  function, at `CODE:0B91`, and the instruction before it is `CLR 0x30`,
+  clearing the `stopOscillator` argument. **The firmware can stop the clock
+  and never does.**
 * **one** in `Key_Abluft_AndFanRunOn` (`0697`) — its `if (RunMode == 1)`
   guard, which parks the run-on timers during the factory test. `ControlLoop`
   calls `FactoryTest_RelaySequence` and returns the moment `RunMode` is 1, so
@@ -487,13 +500,17 @@ separating out, because no scenario will ever reach them:
   `RunMode` at 0. The author defended against a state the dispatcher already
   excludes.
 
-Nearly all twenty are artefacts of how the values are typed and dispatched
-rather than paths the author wrote and forgot — the exception being that last
-guard, which is a small piece of genuine over-caution.
+Most of the twenty-four are artefacts of how the values are typed and
+dispatched. Three are not, and are the more interesting for it: the
+`RunMode` guard, the oscillator stop, and the arrow-tap tail — capabilities
+the author wrote and then wired out of reach.
 
-The remaining **30 blocks, 205 bytes**, are reachable, spread over 22
-functions with one to three blocks each. Nothing larger than three is left,
-so every further point costs its own scenario.
+The remaining **20 blocks, 141 bytes**, are reachable. Over half of them are
+the programme editor's hour and minute arithmetic (`Prog_EditOnTime`,
+`Prog_EditOffTime`, `Prog_EditFragrance` — 80 bytes between them) and the
+clock editor's minute carry (23 bytes). The rest are single blocks:
+`Setpoint_Edit`'s two repeat arms, `NVRAM_ValidateAll`'s three one-byte
+failure flags, and the clamp in `Service_EditByteParam`.
 
 Two techniques got most of the last round, and both are worth knowing:
 
@@ -577,8 +594,8 @@ key scan, the UI, and the write to battery-backed RAM.
     P4      matches exactly, in every scenario
 
     scenarios  13, all watched values agree (102 values)
-    coverage   93 of 93 functions = 100%, 911 of 961 blocks = 95%
-               (97% of the 941 blocks that can run at all)
+    coverage   93 of 93 functions = 100%, 917 of 961 blocks = 95%
+               (98% of the 937 blocks that can run at all)
     pins       panel I2C, EEPROM I2C and P4 identical in all three windows
     modelled   8 scenarios with live I2C, NTC and RTC - all agree
 

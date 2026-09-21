@@ -80,7 +80,10 @@ def run_dead(script, passes, blocks, post_at=None, post=None, budget=6000):
     # The sync points are kept armed, so they never enter `seen` by the
     # ordinary route - but they demonstrably execute, so record them here.
     # Without this ControlLoop's entry block is reported as never reached.
-    seen, p, stops = set(keep), 0, 0
+    # 0x0000 is the reset vector. It executes on every run, but uCsim will
+    # not stop at a breakpoint on the PC it is already sitting at, so it can
+    # never be observed - the same bookkeeping case as the sync points.
+    seen, p, stops = set(keep) | {0x0000}, 0, 0
     while p < passes and stops < budget:
         out = s.cmd('run'); stops += 1
         m = re.search(r'Stop at 0x([0-9a-f]+)', out)
@@ -108,7 +111,7 @@ def run_live(script, passes, temp, clock, blocks, nvram=None, eeprom=None,
                       p1_low, eeprom, p3_low)
     arm(m.s, blocks)
     keep = set(hwsim.ORIG_FN[n] for n in hwsim.NEED)
-    seen = set(keep)                    # see the note in run_dead
+    seen = set(keep) | {0x0000}         # see the note in run_dead
     def hook(pc):
         if pc not in keep and pc not in seen:
             seen.add(pc); m.s.cmd('clear 0x%04x' % pc)
@@ -362,6 +365,48 @@ EXTRA = [
  # the minutes > 1440 branch
  ('RTC hours out of range',     160, 450, (7, 30, 0),
      dict(pokes=every(20, 40, 160, ['set mem xram 0x07fb 0x99']))),
+
+ # --- 16-bit counters whose HIGH byte is only touched when the low one
+ # wraps. Each carry is a block of its own, and none of these counters gets
+ # anywhere near 256 in a scenario of a few hundred passes, so they are
+ # seeded at xxFF and allowed to tick over.
+ ('carry: AutoKeyHold',        200, 450, (7, 30, 0),
+     dict(script={40: K['AUTOMATIK'], 190: 0},
+          pokes=every(10, 60, 200, [iram16('AutoKeyHold', 0x00FF)]))),
+ ('carry: AbluftRunOnB',       200, 450, (23, 30, 0),
+     dict(pokes=every(10, 40, 200, [iram16('AbluftRunOnB', 0x5CFF)]))),
+ ('carry: PumpDoseCount',      240, 450, (7, 30, 0),
+     dict(nvram=nv(x07C0=0x00, x07C1=0x02),
+          pokes=every(10, 60, 240, [iram16('PumpDoseCount', 0x00FF)]))),
+
+ # the five-second alternator's own reset, at Div_5s > 10 - eleven seconds,
+ # 440 passes, so it is seeded instead
+ ('five-second alternator',    200, 450, (7, 30, 0),
+     dict(pokes=every(20, 40, 200, ['set mem iram 0x29 0x0a']))),
+
+ # the integral term decremented when it is already zero
+ ('regulator, integral floor', 220, 620, (7, 30, 0),
+     dict(pokes=every(20, 40, 220, [iram16('Heat_CycleCount', 399),
+                                    iram16('Heat_Integral', 0)]))),
+
+ # an hours register that cannot be a time at all: 0x39 reads as 39 hours,
+ # which is the minutes > 1440 branch
+ ('RTC hours impossible',      160, 450, (7, 30, 0),
+     dict(pokes=every(20, 40, 160, ['set mem xram 0x07fb 0x39']))),
+
+ # a service output left armed for the full 120-pass timeout
+ ('service output times out',  340, 450, (7, 30, 0),
+     dict(p3_low=0x10,
+          script=hwsim.seq(*([hwsim.tap(20 + 20 * i, K['RAUTE'])
+                              for i in range(5)]
+                             + [hwsim.tap(120, K['DOWN']),
+                                hwsim.tap(150, K['UP'])])))),
+
+ # a service parameter driven past its maximum - the pump dose stops at 30
+ ('service parameter clamps',  340, 450, (7, 30, 0),
+     dict(p3_low=0x10,
+          script=hwsim.seq(hwsim.tap(20, K['RAUTE']),
+                           {60: K['UP'], 300: 0}))),
 
  # the two linearisation segments the earlier temperatures skipped: the
  # segment is chosen by the RAW code, so these are picked by ADC band

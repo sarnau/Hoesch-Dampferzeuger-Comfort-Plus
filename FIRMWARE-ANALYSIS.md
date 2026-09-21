@@ -2215,13 +2215,25 @@ at `CODE:166b`, whose targets are now named `Screen00_Dashes` … `Screen11_Valu
 | `0x03` | `ScreenNum_Temperature` | `NN.N` + degree sign |
 | `0x04` | `ScreenNum_TemperatureBlink` | same, blinking — setpoint edit |
 | `0x05` | `ScreenNum_Fault` | the `F:xx` display |
-| `0x06` | `ScreenNum_Nibbles` | **never assigned** |
+| `0x06` | `ScreenNum_Nibbles` | **never assigned** — see below |
 | `0x07` | `ScreenNum_NibblesU` | `U` + value, colon |
 | `0x08` | `ScreenNum_Value` | 4 digits, colon on digits 0 and 1 |
 | `0x09` | `ScreenNum_ProgFragranceOn` | `P` … `I` |
 | `0x0A` | `ScreenNum_ProgFragranceOff` | `P` … `0` |
 | `0x0B` | `ScreenNum_ValueBlink` | 4 digits, blank-leading, blinking |
 | `0x0C` | `ScreenNum_COUNT` | not a screen — the exclusive bound |
+
+`ScreenNum_Nibbles` is dead, and this is now settled rather than asserted. Every instruction
+in the ROM that writes IRAM `0x5D` was enumerated: seventeen immediates, carrying 1, 2, 3, 4,
+5, 7, 8, 9, 0x0A and 0x0B, and three computed writes at `CODE:1E06`, `CODE:111D` and
+`CODE:22F2` — each of which is preceded by `CLR A`, so all three store `ScreenNum_Dashes`.
+**No instruction anywhere stores 6.** Independently, `sim/states.py` samples `ScreenNum` at the
+entry to `Panel_Update` across every scenario in the harness and sees eleven of the twelve
+values, 0x06 being the one that never appears.
+
+Its case in `Panel_Update` is therefore unreachable code, not merely untested code: a renderer
+the author wired into the dispatcher and then never selected.
+
 
 Names describe what each screen **renders**, which is what the code proves, rather than what
 it is for, which would be inference.

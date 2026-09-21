@@ -2,6 +2,7 @@
 #
 #   make            orig.hex and recon.hex
 #   make compare    run both and compare their RAM
+#   make states     which UiState and ScreenNum values are ever dispatched on
 #   make signals    compare the pins - I2C buses and the relay port
 #   make hw         compare them with the I2C slaves, NTC and RTC modelled
 #   make coverage   how much of the original the scenarios execute, per function
@@ -13,7 +14,7 @@
 
 ROM  := ../DG-Plus V3.00- NTC #7F61 12.03.01.bin
 
-.PHONY: all compare coverage branches signals hw src-build clean
+.PHONY: all compare coverage branches states signals hw src-build clean
 all: orig.hex recon.hex
 
 # The ROM's filename has spaces and a '#' in it, which make cannot carry in a
@@ -41,6 +42,9 @@ coverage: all
 # needs /tmp/dg_blocks.txt from ghidra_scripts/DgBlocks.java
 branches: all
 	python3 branches.py
+
+states: all
+	python3 states.py
 
 signals: all
 	python3 signals.py

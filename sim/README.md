@@ -419,6 +419,40 @@ writing `P4 = 0xFF` and never refreshes the watchdog — on real silicon the
 part resets. `run_live` catches the harness timeout and keeps what it
 collected: the firmware stopping there is the behaviour under test.
 
+### State coverage
+
+`make states`. Block coverage says how much code ran; this says which **states**
+the two dispatchers were ever asked to handle. They are not the same question:
+a switch case can be entered and still leave most of its body unexecuted, and a
+state can be reached without contributing a block of its own. So both variables
+are read where they are consumed — `UiState` at the entry to `Ui_Dispatch`,
+`ScreenNum` at the entry to `Panel_Update` — over every scenario here.
+
+    UiStateValue      8 of 8 reached
+    ScreenNumValue   11 of 12 reached
+
+| | | | | |
+|---|---|---|---|---|
+| `UiState` | Normal 8893 | ClockEdit 763 | SetpointEdit 505 | ProgrammeEdit 1194 |
+| | FragranceAmount 29 | DuftScreen 23 | LoadingDefaults 273 | ErrorDisplay 207 |
+| `ScreenNum` | Dashes 284 | Clock 6979 | ClockBlink 1869 | Temperature 461 |
+| | TemperatureBlink 573 | Fault 355 | **Nibbles NEVER** | NibblesU 442 |
+| | Value 795 | ProgFragranceOn 44 | ProgFragranceOff 44 | ValueBlink 52 |
+
+No value outside either enum was ever seen, which is worth knowing on its own:
+neither dispatcher is ever handed something its enum does not name.
+
+The one gap, `ScreenNum_Nibbles` (0x06), is **not a hole in the harness**. Every
+instruction in the ROM that writes IRAM `0x5D` was enumerated: seventeen
+immediates carrying 1, 2, 3, 4, 5, 7, 8, 9, 0x0A and 0x0B, and three computed
+writes, each preceded by `CLR A` and so storing `Dashes`. Nothing stores 6. The
+case is unreachable code — a renderer wired into the dispatcher and never
+selected. See FIRMWARE-ANALYSIS.md §30.
+
+`FactoryTestStepValue` was checked the same way and all eleven of its values are
+reached, `Restart` included — it exists only for the few instructions between
+`FinalOff` incrementing the step and the tail wrapping it back to 1.
+
 ### What is still dark, and why
 
 101 blocks. Roughly in order of size:

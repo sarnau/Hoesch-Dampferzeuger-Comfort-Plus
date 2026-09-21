@@ -372,12 +372,12 @@ The blocks come from Ghidra's own `BasicBlockModel`
 It runs every scenario in the repository, about sixty of them, and takes
 several minutes.
 
-    union over all scenarios and the jig       854 / 961 blocks  =  89 %
-    conditionals that ran but only one way     81
+    union over all scenarios and the jig       860 / 961 blocks  =  89 %
+    conditionals that ran but only one way     80
 
 Against 100 % of functions. That gap is the point of measuring it.
 
-Six rounds took it there, and the second is worth more than the number:
+Seven rounds took it there, and the second is worth more than the number:
 
 | | blocks | one-sided |
 |---|---|---|
@@ -387,6 +387,7 @@ Six rounds took it there, and the second is worth more than the number:
 | the regulator, the scheduler, the service options | 810 = 84 % | 111 |
 | the editors held to their clamps | 834 = 87 % | 104 |
 | fault injection, jig variants, mode toggles | 854 = 89 % | 81 |
+| the editors in both directions, the output tests | 860 = 89 % | 80 |
 
 **The isolated inputs.** `Auto_EvaluateSchedule` returns at its first line
 unless `P1.1` *Muenz* is made, so with it open the machine makes no steam, the
@@ -420,10 +421,10 @@ collected: the firmware stopping there is the behaviour under test.
 
 ### What is still dark, and why
 
-107 blocks. Roughly in order of size:
+101 blocks. Roughly in order of size:
 
-* the **programme editor's** hour and minute arithmetic, and five of the
-  service menu's cases — reachable, just more key sequences;
+* five of the **service menu's** cases and two of the programme editor's —
+  reachable, just more key sequences;
 * `Panel_BuildIndicatorFlags` — the 4 × 3 programme LED matrix, for rows this
   harness never displays;
 * `Out_DirectFromFlags` — service mode with output flags set, which needs the
@@ -506,7 +507,7 @@ key scan, the UI, and the write to battery-backed RAM.
     P4      matches exactly, in every scenario
 
     scenarios  13, all watched values agree (102 values)
-    coverage   93 of 93 functions = 100%, 854 of 961 blocks = 89%
+    coverage   93 of 93 functions = 100%, 860 of 961 blocks = 89%
     pins       panel I2C, EEPROM I2C and P4 identical in all three windows
     modelled   8 scenarios with live I2C, NTC and RTC - all agree
 

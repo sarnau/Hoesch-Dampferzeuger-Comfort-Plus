@@ -1157,7 +1157,7 @@ enum ScreenNumValue {   /* 1 byte */
     ScreenNum_Temperature      = 0x03,
     ScreenNum_TemperatureBlink = 0x04,
     ScreenNum_Fault            = 0x05,
-    ScreenNum_Nibbles          = 0x06,
+    ScreenNum_Nibbles          = 0x06,   /* dead: nothing writes 6 */
     ScreenNum_NibblesU         = 0x07,
     ScreenNum_Value            = 0x08,
     ScreenNum_ProgFragranceOn  = 0x09,

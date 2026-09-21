@@ -2234,6 +2234,13 @@ values, 0x06 being the one that never appears.
 Its case in `Panel_Update` is therefore unreachable code, not merely untested code: a renderer
 the author wired into the dispatcher and then never selected.
 
+`src/panel.c` **omits that case**, with a comment at the site saying so. The reconstruction is
+meant to read as source, and a branch nothing can select does not. The cost is that `src/` no
+longer accounts for every case in the original's dispatch table — `decompiled/dgplus.c` still
+does, and the ROM is unchanged, so the switch-table audit (§29) and the block-coverage
+measurement, which both run against the original, are unaffected. All four comparisons still
+agree after the removal, which is what one would expect of a branch that never executes.
+
 
 Names describe what each screen **renders**, which is what the code proves, rather than what
 it is for, which would be inference.

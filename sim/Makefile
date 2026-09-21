@@ -4,13 +4,14 @@
 #   make compare    run both and compare their RAM
 #   make signals    compare the pins - I2C buses and the relay port
 #   make hw         compare them with the I2C slaves, NTC and RTC modelled
-#   make coverage   how much of the original the scenarios execute
+#   make coverage   how much of the original the scenarios execute, per function
+#   make branches   the same, per basic block - the honest number
 #
 # Needs SDCC (for s51, the uCsim 8051 simulator) on PATH.
 
 ROM  := ../DG-Plus V3.00- NTC #7F61 12.03.01.bin
 
-.PHONY: all compare coverage signals hw src-build clean
+.PHONY: all compare coverage branches signals hw src-build clean
 all: orig.hex recon.hex
 
 # The ROM's filename has spaces and a '#' in it, which make cannot carry in a
@@ -34,6 +35,10 @@ compare: all
 
 coverage: all
 	python3 coverage.py
+
+# needs /tmp/dg_blocks.txt from ghidra_scripts/DgBlocks.java
+branches: all
+	python3 branches.py
 
 signals: all
 	python3 signals.py

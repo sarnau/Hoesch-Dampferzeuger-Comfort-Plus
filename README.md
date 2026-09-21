@@ -101,13 +101,16 @@ artefact.
 
 ### Reporting tools
 
-The other eight scripts change nothing and can be run at any time. Four of them are the checks
+The other nine scripts change nothing and can be run at any time. Four of them are the checks
 above; the rest are bulk output.
 
 ```
 DgCoverage  DgSfrAudit  DgSwitchAudit  DgSwitchAudit2  DgSwitchAudit3  DgVerifySave
-DgExportC   DumpListing
+DgExportC   DumpListing  DgBlocks
 ```
+
+`DgBlocks` writes `/tmp/dg_blocks.txt` — every basic block and every conditional
+branch, from Ghidra's `BasicBlockModel`. `sim/branches.py` needs it.
 
 Twenty-one further scripts existed during the analysis and have been removed. Each answered one
 question once — which instructions touch a given variable, whether a pointer is ever loaded with

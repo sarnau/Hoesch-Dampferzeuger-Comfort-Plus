@@ -258,8 +258,8 @@ about 1800 stops per scenario instead of 120.
 covered if it is entered once, whatever branches inside it ran. `Panel_Update`
 counts after one pass although only one of its twelve screens executed, and
 `Outputs_UpdateP4` counts without any relay having been switched. 100 % of
-functions is not 100 % of behaviour, and the state comparison only checks the
-points the scenarios stop at.
+functions is not 100 % of behaviour — see **Block coverage** below for the
+number that is not flattering.
 
 Getting from the first measurement (76 %) to here needed seven more scenarios —
 the clock editor, the fragrance editor, the Duft screen, the fault screen, the
@@ -362,6 +362,44 @@ it to a guard at the top of the function, which leaves the machine on step 10
 for one extra pass. The waveform showed it as a single sample's disagreement
 out of 78.
 
+### Block coverage
+
+`make branches`. The honest version. It counts **basic blocks** — every
+straight-line run between one branch target and the next — instead of whole
+functions, so a conditional whose two arms were never both taken shows up.
+The blocks come from Ghidra's own `BasicBlockModel`
+(`ghidra_scripts/DgBlocks.java`), and the Keil runtime is excluded as before.
+
+    union over 21 scenarios and the jig        772 / 961 blocks  =  80 %
+    conditionals that ran but only one way     123
+
+Against 100 % of functions. That gap is the point of measuring it.
+
+Getting from the first measurement to here took three things, and the second
+is worth more than the number:
+
+* the factory relay test driven by the **jig** (`signals.py`'s P3.1→P3.0
+  strap) rather than by writing `RunMode`, which the loopback detector undoes
+  — 67 % → 75 %;
+* **the isolated inputs held closed** — 75 % → 80 %. `Auto_EvaluateSchedule`
+  returns at its first line unless `P1.1` *Muenz* is made, so with it open the
+  machine makes no steam, the regulator never runs, and a third of the control
+  code is unreachable. That is not a quirk of the harness: it is exactly why
+  the red shorting link across *Muenz* is fitted on this machine (§28 of the
+  analysis). `hwsim.Machine` now defaults to `p1_low = 0x03` — Muenz bridged,
+  water/safety chain closed — which is this machine as it actually stands.
+  The inputs have to be driven at `Loop_WaitTickAndDivide`, after the watchdog
+  has released them with `P1 |= 0x0F` and before `Inputs_SampleAll` reads them
+  at the top of the next pass; driving them at `ControlLoop` is one pass too
+  late and changes nothing.
+* temperatures spanning the four linearisation segments.
+
+What is still dark, by bytes never executed: `Heater_Regulate` 27/48 blocks
+(the hysteresis option and the overshoot cut-out), the last nineteen blocks of
+the relay test, nine of the service menu's cases, and the programme editor's
+hour/minute arithmetic. None of it is unreachable in principle; it just needs
+more scenarios.
+
 ## Giving the firmware something to talk to
 
 `make hw`. Everything above runs the firmware in a dead world: no I²C slave
@@ -430,7 +468,7 @@ key scan, the UI, and the write to battery-backed RAM.
     P4      matches exactly, in every scenario
 
     scenarios  13, all watched values agree (102 values)
-    coverage   93 of 93 functions = 100%
+    coverage   93 of 93 functions = 100%, 772 of 961 blocks = 80%
     pins       panel I2C, EEPROM I2C and P4 identical in all three windows
     modelled   8 scenarios with live I2C, NTC and RTC - all agree
 

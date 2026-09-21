@@ -66,13 +66,23 @@ def orig_symbols():
 
 SYM = orig_symbols()
 IRAM, XRAM = SYM['INTMEM'], SYM['EXTMEM']
-NEED = ('ControlLoop', 'Panel_ReadKeys_PCF8574', 'I2C_Stop', 'Eep_Start_SendAddr')
+NEED = ('ControlLoop', 'Panel_ReadKeys_PCF8574', 'I2C_Stop', 'Eep_Start_SendAddr',
+        'Loop_WaitTickAndDivide')
 ORIG_FN = dict(ORIG, **{n: SYM['FUNC'][n] for n in NEED if n in SYM['FUNC']})
 
 
 class Machine:
-    def __init__(self, hexfile, fn, temp_dC=450, clock=(7, 30, 0), nvram=None):
+    def __init__(self, hexfile, fn, temp_dC=450, clock=(7, 30, 0), nvram=None,
+                 p1_low=0x03):
+        """p1_low: the isolated inputs held LOW, which is what a made contact
+        looks like - the debouncers take ~P1, so a closed contact reads 1.
+        The default is this machine as it stands: P1.1 Muenz bridged by the
+        red shorting link (FIRMWARE-ANALYSIS.md 28), which is what lets it
+        make steam at all, and P1.0 Wasser, the safety chain, closed. With
+        both open the scheduler returns at its first line and two thirds of
+        the control code never runs."""
         self.s = Sim(hexfile)
+        self.p1_low = p1_low
         self.fn = fn
         self.addat = hw.addat_for(temp_dC)
         self.pad = {0x20: hw.PCF8574(0x20), 0x21: hw.PCF8574(0x21)}
@@ -82,6 +92,7 @@ class Machine:
         self.master_sda5, self.forced5 = 1, None
         self.passes, self.scans, self.reads, self.in_scan = 0, 0, 0, False
         self.p5_bp = None
+        self.on_pc = lambda pc: None    # branches.py hooks block coverage here
 
         seed = dict(nvram or NVRAM)
         r = self.rtc.regs()
@@ -197,6 +208,7 @@ class Machine:
             if not m:
                 break
             pc = int(m.group(1), 16)
+            self.on_pc(pc)
             if pc == fn['I2C_Stop']:
                 if self.in_scan:
                     self.s.cmds(['set mem iram 0x%02x 0x%02x'
@@ -209,6 +221,18 @@ class Machine:
             elif pc == fn['Eep_Start_SendAddr']:
                 if self.p5_bp is None:
                     self.p5_bp = self._bp_on(P5)
+            elif pc == fn['Loop_WaitTickAndDivide']:
+                # The isolated inputs have to be driven HERE, at the end of
+                # the pass: Watchdog_ServiceAndCheck has just done P1 |= 0x0F
+                # to release them, and Inputs_SampleAll reads them at the top
+                # of the next one. Driving them at ControlLoop is too late -
+                # the sample for that pass has already been taken.
+                if self.p1_low:
+                    cur = self.s.cmd('ds 0x%02x 0x%02x' % (P1, P1))
+                    mm = re.search(r'^0x[0-9a-f]+ ([0-9a-f]{2})', cur, re.M)
+                    if mm:
+                        v = int(mm.group(1), 16) & ~self.p1_low & 0xFF
+                        self.s.cmd('set mem sfr 0x%02x 0x%02x' % (P1, v))
             elif pc == fn['ControlLoop']:
                 self._pass_step()
                 if self.passes in script:

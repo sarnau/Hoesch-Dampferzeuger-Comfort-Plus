@@ -471,6 +471,55 @@ EXTRA = [
  ('NVRAM: fragrance absurd',   120, 450, (7, 30, 0),
      dict(nvram=nv(x07C0=0x7F, x07C1=0xFF))),
 
+ # --- the last thirteen, each located with probe.py rather than guessed.
+ # Several earlier attempts failed for reasons worth recording: a poke that
+ # forces a value every pass PREVENTS the arithmetic that was supposed to
+ # overflow; PumpDoseCount only counts while it is below FragrancePeriod, so
+ # shrinking the period stops it; and a clamp that fires on DECREMENT is not
+ # reached by pressing UP.
+
+ ('prog fragrance toggled twice', 340, 450, (7, 30, 0),
+     dict(nvram=nv(x07A4=0x00),
+          script=hwsim.seq({20: K['AUTOMATIK'], 110: 0},
+                           hwsim.tap(130, K['RAUTE']), hwsim.tap(160, K['RAUTE']),
+                           hwsim.tap(190, K['DUFT']), hwsim.tap(220, K['DUFT']),
+                           hwsim.tap(250, K['DUFT'])))),
+ # the integral must be 1, not 0: the decrement happens BEFORE the test, so
+ # seeding 0 leaves 0xFFFF behind and the clamp is skipped
+ ('regulator, integral to zero', 220, 620, (7, 30, 0),
+     dict(pokes=every(20, 40, 220, [iram16('Heat_CycleCount', 399),
+                                    iram16('Heat_Integral', 1)]))),
+ ('clock minute crosses an hour', 300, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['UHRZEIT'], 110: 0},
+                           {130: K['DOWN'], 280: 0}),
+          pokes=every(30, 135, 300, [xram16(0x0014, 479)]))),
+ ('dose count carry, full period', 300, 450, (7, 30, 0),
+     dict(pokes=every(5, 120, 300, [iram16('PumpDoseCount', 0x00FF)]))),
+ ('prog on time crosses an hour', 320, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['AUTOMATIK'], 110: 0},
+                           *[hwsim.tap(140 + 20 * i, K['DOWN']) for i in range(8)]),
+          pokes=every(20, 135, 320, [xram16(0x07A0, 419)]))),
+ ('prog off time crosses an hour', 340, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['AUTOMATIK'], 110: 0},
+                           hwsim.tap(130, K['RAUTE']),
+                           *[hwsim.tap(160 + 20 * i, K['DOWN']) for i in range(8)]),
+          pokes=every(20, 155, 340, [xram16(0x07A2, 539)]))),
+ ('fragrance buffer carry',      300, 450, (7, 30, 0),
+     dict(script=hwsim.seq(hwsim.tap(40, K['UP']),
+                           *[hwsim.tap(80 + 16 * i, K['DOWN']) for i in range(12)]),
+          pokes=every(4, 70, 300, [xram16(0x001A, 255)]))),
+ ('service parameter decrement', 300, 450, (7, 30, 0),
+     dict(p3_low=0x10,
+          script=hwsim.seq(hwsim.tap(20, K['RAUTE']),
+                           *[hwsim.tap(60 + 20 * i, K['DOWN']) for i in range(10)]))),
+ ('NVRAM: programmes descending', 140, 450, (7, 30, 0),
+     dict(nvram=nv(x07A0=0x02, x07A1=0x58, x07A2=0x02, x07A3=0xBC, x07A4=0x00,
+                   x07A5=0x00, x07A6=0x64, x07A7=0x00, x07A8=0xC8, x07A9=0x00,
+                   x07AA=0x00, x07AB=0x32, x07AC=0x00, x07AD=0x3C, x07AE=0x00,
+                   x07AF=0x00, x07B0=0x0A, x07B1=0x00, x07B2=0x14, x07B3=0x00))),
+ ('NVRAM: last prog past midnight', 140, 450, (7, 30, 0),
+     dict(nvram=nv(x07AF=0x07, x07B0=0x00, x07B1=0x07, x07B2=0xD0, x07B3=0x00))),
+
  # the two linearisation segments the earlier temperatures skipped: the
  # segment is chosen by the RAW code, so these are picked by ADC band
  ('idle, 36.0 C',             150, 360, (7, 30, 0),  {}),

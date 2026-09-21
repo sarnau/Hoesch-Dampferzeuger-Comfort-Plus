@@ -517,6 +517,17 @@ EXTRA = [
                    x07A5=0x00, x07A6=0x64, x07A7=0x00, x07A8=0xC8, x07A9=0x00,
                    x07AA=0x00, x07AB=0x32, x07AC=0x00, x07AD=0x3C, x07AE=0x00,
                    x07AF=0x00, x07B0=0x0A, x07B1=0x00, x07B2=0x14, x07B3=0x00))),
+ # Prog_ClampToFloor, the on-time editor's clamp at 0E70. It runs on every
+ # pass at the end of Prog_EditOnTime, so no key is needed once the editor is
+ # on the ON-time step - only a value out of range. One scenario per side of
+ # its `v > MINUTES_IN_DAY || v < Prog_TimeFloor`, so both tests are taken
+ # and not merely the body they share.
+ ('prog on time past midnight', 200, 450, (7, 30, 0),
+     dict(script={20: K['AUTOMATIK'], 110: 0},
+          pokes=every(10, 125, 200, [xram16(0x07A0, 2000)]))),
+ ('prog on time below its floor', 200, 450, (7, 30, 0),
+     dict(script={20: K['AUTOMATIK'], 110: 0},
+          pokes=every(10, 125, 200, [xram16(0x0018, 600)]))),
  ('NVRAM: last prog past midnight', 140, 450, (7, 30, 0),
      dict(nvram=nv(x07AF=0x07, x07B0=0x00, x07B1=0x07, x07B2=0xD0, x07B3=0x00))),
 

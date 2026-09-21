@@ -14,7 +14,7 @@ still seeing every function entry.
 Granularity is per function. That is an optimistic measure: a function counts
 as covered if it is entered even once, whatever branches inside it ran.
 """
-import re, subprocess, io, sys
+import re, subprocess, io, sys, threading, queue
 from scenario import SCENARIOS, SERVICE, NVRAM, HOLD_P3_4_LOW
 from compare import ORIG
 
@@ -22,35 +22,85 @@ MARK = '@@K@@'
 
 class Sim:
     def __init__(self, hexfile):
+        # BINARY pipes, decoded with errors='replace'. uCsim prints an ASCII
+        # column beside every memory dump and passes bytes >= 0x80 through
+        # raw, which is not valid UTF-8. In text mode the reader dies on the
+        # first such byte; its stdout pipe then fills, uCsim blocks writing,
+        # stops reading its stdin, our writes block too, and both processes
+        # sit at 0 % CPU for ever. It looks exactly like a firmware hang.
         self.p = subprocess.Popen(['s51', '-t', '8052', hexfile],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  text=True, bufsize=1)
+                                  bufsize=0)
+        self.q = queue.Queue()
+        self.t = threading.Thread(target=self._reader, daemon=True)
+        self.t.start()
         self.rd()                       # banner
 
-    def rd(self):
+    def _reader(self):
+        try:
+            for ln in self.p.stdout:
+                self.q.put(ln.decode('utf-8', 'replace'))
+        except Exception as e:                  # never die silently
+            self.q.put('reader thread failed: %r\n' % e)
+        self.q.put(None)
+
+    def rd(self, timeout=60):
         # uCsim echoes each command line back before printing its output, so
         # the marker has to be matched on a line that is ONLY the marker -
         # otherwise the echoed 'echo @@K@@' ends the read immediately.
+        #
+        # The wait is bounded, and the lines arrive through a reader thread so
+        # that the bound is real: a simulator spinning in firmware with no
+        # breakpoint ahead of it, or a marker that has got out of step, would
+        # otherwise block here for ever, which looks exactly like slow
+        # progress and wastes a great deal of time.
         out = []
-        self.p.stdin.write('echo %s\n' % MARK); self.p.stdin.flush()
+        self.p.stdin.write(('echo %s\n' % MARK).encode()); self.p.stdin.flush()
         while True:
-            ln = self.p.stdout.readline()
-            if not ln:
+            try:
+                ln = self.q.get(timeout=timeout)
+            except queue.Empty:
+                raise RuntimeError('uCsim did not answer within %gs after %r'
+                                   % (timeout, self.last))
+            if ln is None:
                 break
             if ln.strip() == MARK:
                 break
             out.append(ln)
         return ''.join(out)
 
-    def cmd(self, c):
-        self.p.stdin.write(c + '\n'); self.p.stdin.flush()
-        return self.rd()
+    last = '(none)'
+
+    def cmd(self, c, timeout=60):
+        self.last = c
+        self.p.stdin.write((c + '\n').encode()); self.p.stdin.flush()
+        return self.rd(timeout)
+
+    def cmds(self, lines, timeout=60):
+        """Several commands, one round trip.
+
+        There is a wall at roughly 1.5 s of wall-clock time per s51 session,
+        after which the cost of a command jumps from about 0.1 ms to about
+        100 ms and never recovers. Whatever the cause - it is not CPU, both
+        processes sit idle - the only defence is to need fewer round trips,
+        so anything that can go together goes together."""
+        self.last = lines[0] if lines else '(empty)'
+        self.p.stdin.write(('\n'.join(lines) + '\n').encode()); self.p.stdin.flush()
+        return self.rd(timeout)
 
     def close(self):
+        # kill rather than leak: an s51 left in `run` spins on a core for ever
+        # and quietly slows every later measurement down
         try:
-            self.p.stdin.write('quit\n'); self.p.stdin.flush(); self.p.wait(5)
+            self.p.stdin.write(b'quit\n'); self.p.stdin.flush(); self.p.wait(5)
         except Exception:
+            pass
+        if self.p.poll() is None:
             self.p.kill()
+            try:
+                self.p.wait(5)
+            except Exception:
+                pass
 
 def ghidra_functions():
     """every ROM function except the Keil runtime, which is library code"""

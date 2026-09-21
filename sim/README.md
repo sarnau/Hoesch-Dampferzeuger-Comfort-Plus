@@ -362,6 +362,68 @@ it to a guard at the top of the function, which leaves the machine on step 10
 for one extra pass. The waveform showed it as a single sample's disagreement
 out of 78.
 
+## Giving the firmware something to talk to
+
+`make hw`. Everything above runs the firmware in a dead world: no I²C slave
+ever acknowledges, the ADC is stuck at zero and the clock never moves. That is
+a fair comparison — it is the same dead world for both images — but it leaves
+whole paths unexecuted. `hw.py` models the missing parts and `hwsim.py`
+attaches them to a live uCsim session. The firmware is not patched and knows
+nothing about it.
+
+| part | model |
+|---|---|
+| panel keys | PCF8574 input ports at `0x21` (bits 0–1) and `0x20` (bits 0–7) |
+| EEPROM | a 24Cxx at `0x50` on P5, at the pin level — SCL `P5.6`, SDA `P5.5`, one wire both ways |
+| NTC | `ADDAT` reloaded on every `DAPR` write, from an inverted model of the firmware's own linearisation |
+| RTC | the M48T02 registers at XDATA `0x07F8`, stepped one second every 40 passes |
+
+Three things that had to be got right:
+
+**The RTC rate needs no guess.** `Loop_WaitTickAndDivide` divides by 4 and then
+by 10 to make its 1 Hz flag, so one main-loop pass is exactly 25 ms and one
+second is exactly 40 passes.
+
+**The NTC model inverts the firmware's own curve.** 40 samples are summed and
+the sum divided by 10, so a steady code gives `Temp_Linearised = 4 × ADDAT`
+before linearisation; `hw.addat_for()` searches the 256 codes for the one whose
+result lands closest to a wanted temperature, and hits it exactly at 20.0,
+45.0, 60.0 and 70.0 °C.
+
+**A key is now pressed by pulling a pin low**, the way a key does, instead of by
+writing the `Keys` variable behind the driver's back. `Panel_ReadKeys_PCF8574`'s
+own debounce, edge and hold logic runs for the first time — and the setpoint
+editor below is driven entirely through it.
+
+### Where the model stops, and why
+
+The panel is modelled at the **byte** level, not the pin level: at each
+`I2C_Stop` inside the key scan the harness writes the byte the addressed slave
+would have returned into `I2C_RxByte` and clears `Panel_I2C_AckBit`. Decoding
+the bus pin by pin instead costs about 1100 stops per pass, and uCsim has a
+wall at roughly 1.5 s of wall-clock time per session after which a command
+costs about 100 ms instead of 0.1 ms — so the pin model ran out of budget after
+twenty passes. Nothing is lost by the substitution: `signals.py` already
+compares the panel bus pin for pin in both images, acknowledge framing
+included, so the one layer short-circuited here is the one layer verified
+elsewhere. The EEPROM runs once at start-up and is cheap, so it keeps its pin
+model.
+
+### What it shows
+
+Eight scenarios, 120–210 passes each, two seconds of wall time apiece. All
+agree. Three of them reach states nothing else here has reached:
+
+    idle, sensor open     Temperature 65535, ErrorCode 5, ScreenNum 5,
+                          digits 40 71 3F 6D  =  -F05
+    clock crosses 08:00   digits BF FF 3F 3F  =  08:00, from 07:59:57
+    setpoint editor       Nvram_Setpoint 480 -> 490
+
+That last line is the one worth pausing on. Two presses of the arrow key and
+one of `#`, delivered as contact closures on a PCF8574, raised the stored
+setpoint by 1.0 °C in both images — the editor driven end to end through the
+key scan, the UI, and the write to battery-backed RAM.
+
 ### Where it stands
     IRAM   42 differ - none unexplained
     XDATA  10 differ - none unexplained
@@ -370,6 +432,7 @@ out of 78.
     scenarios  13, all watched values agree (102 values)
     coverage   93 of 93 functions = 100%
     pins       panel I2C, EEPROM I2C and P4 identical in all three windows
+    modelled   8 scenarios with live I2C, NTC and RTC - all agree
 
 Every remaining difference is transient state, a deliberate exemption, or the
 two builds not executing the same number of cycles.

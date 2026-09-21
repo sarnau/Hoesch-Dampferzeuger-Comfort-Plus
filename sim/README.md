@@ -372,13 +372,13 @@ The blocks come from Ghidra's own `BasicBlockModel`
 It runs every scenario in the repository, about sixty of them, and takes
 several minutes.
 
-    union over all scenarios and the jig       898 / 961 blocks  =  93 %
-    of the 63 not reached, provably unreachable          20
-    so, of the blocks that CAN run                898 / 941  =  95 %
+    union over all scenarios and the jig       911 / 961 blocks  =  95 %
+    of the 50 not reached, provably unreachable          20
+    so, of the blocks that CAN run                911 / 941  =  97 %
 
 Against 100 % of functions. That gap is the point of measuring it.
 
-Ten rounds took it there, and the second is worth more than the number:
+Eleven rounds took it there, and the second is worth more than the number:
 
 | | blocks | one-sided |
 |---|---|---|
@@ -392,6 +392,7 @@ Ten rounds took it there, and the second is worth more than the number:
 | the service menu walked to its output tests | 877 = 91 % | 74 |
 | the relay test's third-test rejections | 887 = 92 % | 74 |
 | run-on timers, manual mode, editor timeouts | 898 = 93 % | 71 |
+| the long tail: timeouts, wraps, taps | 911 = 95 % | 47 |
 
 **The isolated inputs.** `Auto_EvaluateSchedule` returns at its first line
 unless `P1.1` *Muenz* is made, so with it open the machine makes no steam, the
@@ -459,7 +460,7 @@ reached, `Restart` included — it exists only for the few instructions between
 
 ### What is still dark, and why
 
-63 blocks, and **twenty of them cannot run at all**. Those are worth
+50 blocks, and **twenty of them cannot run at all**. Those are worth
 separating out, because no scenario will ever reach them:
 
 * **ten** in `FactoryTest_RelaySequence` — each case inlines
@@ -490,12 +491,22 @@ Nearly all twenty are artefacts of how the values are typed and dispatched
 rather than paths the author wrote and forgot — the exception being that last
 guard, which is a small piece of genuine over-caution.
 
-The remaining **43 blocks, 314 bytes**, are reachable. They are a long tail:
-27 functions, most with one to three blocks left, so each further point now
-costs its own scenario rather than falling out of a lever that moves several
-at once. The largest are `Panel_BuildIndicatorFlags` (7 blocks, the programme
-LED matrix rows), then `Setpoint_Edit`, `FragrancePump_DoseTimer` and
-`NVRAM_ValidateAll` at 3 each.
+The remaining **30 blocks, 205 bytes**, are reachable, spread over 22
+functions with one to three blocks each. Nothing larger than three is left,
+so every further point costs its own scenario.
+
+Two techniques got most of the last round, and both are worth knowing:
+
+* **Timeouts are reached by advancing `KeyHoldCount`, not by waiting.** The
+  editors give up after fifteen seconds, which is six hundred passes — far
+  beyond what a uCsim session can sit through. Seeding the counter past the
+  threshold reaches the same branch without pressing anything.
+* **`ControlLoop`'s entry block was never being recorded.** It is the
+  synchronisation breakpoint, so it is deliberately left armed and never
+  entered into the covered set — while obviously executing on every single
+  pass. One of the blocks reported missing was a flaw in the measurement
+  rather than a gap in the scenarios; the drivers now seed the covered set
+  with their own sync points.
 
 
 ## Giving the firmware something to talk to
@@ -566,8 +577,8 @@ key scan, the UI, and the write to battery-backed RAM.
     P4      matches exactly, in every scenario
 
     scenarios  13, all watched values agree (102 values)
-    coverage   93 of 93 functions = 100%, 898 of 961 blocks = 93%
-               (95% of the 941 blocks that can run at all)
+    coverage   93 of 93 functions = 100%, 911 of 961 blocks = 95%
+               (97% of the 941 blocks that can run at all)
     pins       panel I2C, EEPROM I2C and P4 identical in all three windows
     modelled   8 scenarios with live I2C, NTC and RTC - all agree
 

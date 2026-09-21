@@ -77,7 +77,10 @@ def run_dead(script, passes, blocks, post_at=None, post=None, budget=6000):
     s.cmd('break 0x%04x' % sync)
     if post_at:
         keep.add(ORIG[post_at]); s.cmd('break 0x%04x' % ORIG[post_at])
-    seen, p, stops = set(), 0, 0
+    # The sync points are kept armed, so they never enter `seen` by the
+    # ordinary route - but they demonstrably execute, so record them here.
+    # Without this ControlLoop's entry block is reported as never reached.
+    seen, p, stops = set(keep), 0, 0
     while p < passes and stops < budget:
         out = s.cmd('run'); stops += 1
         m = re.search(r'Stop at 0x([0-9a-f]+)', out)
@@ -104,7 +107,8 @@ def run_live(script, passes, temp, clock, blocks, nvram=None, eeprom=None,
     m = hwsim.Machine('orig.hex', hwsim.ORIG_FN, temp, clock, nvram,
                       p1_low, eeprom, p3_low)
     arm(m.s, blocks)
-    seen, keep = set(), set(hwsim.ORIG_FN[n] for n in hwsim.NEED)
+    keep = set(hwsim.ORIG_FN[n] for n in hwsim.NEED)
+    seen = set(keep)                    # see the note in run_dead
     def hook(pc):
         if pc not in keep and pc not in seen:
             seen.add(pc); m.s.cmd('clear 0x%04x' % pc)
@@ -184,6 +188,9 @@ XR = hwsim.XRAM
 def iram16(name, v):
     a = IR[name]
     return 'set mem iram 0x%02x 0x%02x 0x%02x' % (a, (v >> 8) & 0xFF, v & 0xFF)
+
+def xram16(addr, v):
+    return 'set mem xram 0x%04x 0x%02x 0x%02x' % (addr, (v >> 8) & 0xFF, v & 0xFF)
 
 def every(n, first, last, cmds):
     return {p: cmds for p in range(first, last, n)}
@@ -301,6 +308,60 @@ EXTRA = [
                                     iram16('Heat_Integral', 0x00FF)])
               | every(20, 140, 260, [iram16('Heat_CycleCount', 399),
                                      iram16('Heat_Integral', 0x0000)]))),
+
+ # --- the long tail -------------------------------------------------------
+ #
+ # These all need either a timeout the harness cannot sit through - fifteen
+ # seconds is six hundred passes - or a counter seeded near its limit. The
+ # pokes advance KeyHoldCount and the edit buffers; they never press a key or
+ # take a branch on the firmware's behalf.
+
+ # the editors' fifteen-second idle timeout, and the fragrance autosave at five
+ ('setpoint editor times out',  260, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['TEMPERATUR'], 110: 0}),
+          pokes=every(10, 150, 260, [iram16('KeyHoldCount', 601)]))),
+ ('clock editor times out',     260, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['UHRZEIT'], 110: 0}),
+          pokes=every(10, 150, 260, [iram16('KeyHoldCount', 601)]))),
+ ('fragrance amount autosaves', 260, 450, (7, 30, 0),
+     dict(script=hwsim.tap(40, K['UP']),
+          pokes=every(10, 120, 260, [iram16('KeyHoldCount', 250)]))),
+
+ # a DOWN tap inside the fragrance editor, which is the only caller of
+ # Fragrance_Plus1
+ ('fragrance amount, taps',     260, 450, (7, 30, 0),
+     dict(script=hwsim.seq(hwsim.tap(40, K['UP']),
+                           hwsim.tap(80, K['DOWN']),
+                           hwsim.tap(110, K['DOWN']),
+                           hwsim.tap(140, K['UP'])))),
+
+ # the clock editor crossing midnight, from both directions
+ ('clock editor wraps midnight', 300, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['UHRZEIT'], 110: 0},
+                           hwsim.tap(160, K['DOWN']),
+                           hwsim.tap(200, K['DOWN']),
+                           hwsim.tap(240, K['UP'])),
+          pokes={130: [xram16(0x0014, 1439)],
+                 180: [xram16(0x0014, 1439)],
+                 220: [xram16(0x0014, 1439)]})),
+
+ # manual mode with the Duft key enabling dosing, and a fragrance amount
+ # small enough that the dose period - amount x 40 passes - actually wraps
+ ('manual dosing, short period', 300, 450, (7, 30, 0),
+     dict(nvram=nv(x0790=0x00, x0791=0x01, x07C0=0x00, x07C1=0x02),
+          script=hwsim.seq(hwsim.tap(60, K['HAND']),
+                           hwsim.tap(120, K['DUFT']),
+                           hwsim.tap(220, K['DUFT'])))),
+
+ # '#' with both arrows held on the NORMAL screen - the same combination the
+ # service menu uses for its reset, but here it only flashes the matrix
+ ('reset combination, normal',  240, 450, (7, 30, 0),
+     dict(script={40: K['RAUTE'] | K['UP'] | K['DOWN'], 200: 0})),
+
+ # an hours register the RTC driver cannot turn into a valid time, which is
+ # the minutes > 1440 branch
+ ('RTC hours out of range',     160, 450, (7, 30, 0),
+     dict(pokes=every(20, 40, 160, ['set mem xram 0x07fb 0x99']))),
 
  # the two linearisation segments the earlier temperatures skipped: the
  # segment is chosen by the RAW code, so these are picked by ADC band

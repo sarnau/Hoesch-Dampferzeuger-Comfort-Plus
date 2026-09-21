@@ -99,10 +99,6 @@ every analysis comment. `src/` is the *interpretation* — hand-written C that r
 rather than like decompiler output. Check one against the other; they are not the same kind of
 artefact.
 
-The difference is deliberate in one place: `src/panel.c` drops the `ScreenNum_Nibbles` case,
-which exists in the ROM but which no instruction can ever select (§30). A comment at the site
-records what was removed and why.
-
 ### Reporting tools
 
 The other nine scripts change nothing and can be run at any time. Four of them are the checks

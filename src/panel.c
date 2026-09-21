@@ -180,21 +180,16 @@ void Panel_Update(void)
         }
         break;
 
-    /* ScreenNum_Nibbles (0x06) is DELIBERATELY ABSENT.
-     *
-     * The original has a case here, at CODE:16B2, whose whole body is a call
-     * to Disp_RenderNibbles. Nothing can ever select it: every instruction in
-     * the ROM that writes ScreenNum was enumerated - seventeen immediates
-     * carrying 1, 2, 3, 4, 5, 7, 8, 9, 0x0A and 0x0B, and three computed
-     * writes at CODE:1E06, CODE:111D and CODE:22F2, each preceded by CLR A
-     * and so storing Dashes. No instruction stores 6. sim/states.py confirms
-     * it from the other side: over every scenario in the harness, eleven of
-     * the twelve screens are dispatched and this is the one that never is.
-     *
-     * It is dropped here because this file is meant to read as source. Note
-     * what that costs: src/ no longer accounts for every case in the
-     * original's dispatch table. decompiled/dgplus.c still does, and
-     * FIRMWARE-ANALYSIS.md 30 records the value. */
+    /* Never selected, and that is settled rather than assumed: every
+     * instruction in the ROM that writes ScreenNum was enumerated -
+     * seventeen immediates carrying 1, 2, 3, 4, 5, 7, 8, 9, 0x0A and 0x0B,
+     * and three computed writes at CODE:1E06, CODE:111D and CODE:22F2, each
+     * preceded by CLR A and so storing Dashes. No instruction stores 6.
+     * sim/states.py confirms it from the other side. Kept because the
+     * original has it, at CODE:16B2. */
+    case ScreenNum_Nibbles:
+        Disp_RenderNibbles();
+        break;
 
     case ScreenNum_NibblesU:
         Disp_RenderNibbles();

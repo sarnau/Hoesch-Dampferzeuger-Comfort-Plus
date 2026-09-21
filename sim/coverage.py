@@ -80,10 +80,15 @@ class Sim:
         """Several commands, one round trip.
 
         There is a wall at roughly 1.5 s of wall-clock time per s51 session,
-        after which the cost of a command jumps from about 0.1 ms to about
-        100 ms and never recovers. Whatever the cause - it is not CPU, both
-        processes sit idle - the only defence is to need fewer round trips,
-        so anything that can go together goes together."""
+        after which the cost of a command jumps from about 2.8 ms to about
+        111 ms and never recovers. It is the AGE OF THE PROCESS, not the work
+        it has done: an s51 left idle for six seconds before its first `run`
+        is already at 111 ms, and `reset` does not clear it. It is not CPU
+        contention - measured on an otherwise quiet machine - and neither
+        `taskpolicy` nor `caffeinate` changes it. The defences are to need
+        fewer round trips, so anything that can go together goes together,
+        and to keep each scenario inside the first 1.5 s of a fresh
+        process."""
         self.last = lines[0] if lines else '(empty)'
         self.p.stdin.write(('\n'.join(lines) + '\n').encode()); self.p.stdin.flush()
         return self.rd(timeout)

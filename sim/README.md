@@ -573,12 +573,46 @@ The panel is modelled at the **byte** level, not the pin level: at each
 would have returned into `I2C_RxByte` and clears `Panel_I2C_AckBit`. Decoding
 the bus pin by pin instead costs about 1100 stops per pass, and uCsim has a
 wall at roughly 1.5 s of wall-clock time per session after which a command
-costs about 100 ms instead of 0.1 ms — so the pin model ran out of budget after
-twenty passes. Nothing is lost by the substitution: `signals.py` already
+costs about 111 ms instead of 2.8 (see **The wall** below) — so the pin model
+ran out of budget after twenty passes. Nothing is lost by the substitution: `signals.py` already
 compares the panel bus pin for pin in both images, acknowledge framing
 included, so the one layer short-circuited here is the one layer verified
 elsewhere. The EEPROM runs once at start-up and is cheap, so it keeps its pin
 model.
+
+### The wall
+
+Every measurement here is shaped by one property of uCsim, so it is worth
+stating exactly. On a quiet machine, one sparse breakpoint, 3000 passes:
+
+     250 passes    0.69s     2.8 ms/pass
+     500 passes    1.38s     2.7 ms/pass
+     750 passes    4.98s    14.4 ms/pass     <- the cliff
+    1000 passes   32.58s   110.4 ms/pass
+    3000 passes  254.89s   111.6 ms/pass     <- and flat for ever after
+
+A fortyfold drop, to a value stable within one per cent. Three things are
+known about it:
+
+* **It is the age of the process, not the work it has done.** An `s51` left
+  idle for six seconds before its first `run` is at 111 ms/pass from the very
+  first one. A fresh one doing the same work is at 2.8.
+* **`reset` does not clear it**, so it is not accumulated simulator state.
+* **It is not CPU contention, and no scheduling policy touches it.** Measured
+  with nothing else running; `taskpolicy` and `caffeinate -i -s` make no
+  difference. An earlier guess that a stray `s51` spinning on a core explained
+  it was wrong — that stray was real, and made rounds eleven to thirteen two
+  to three times slower than they should have been, but the wall is there
+  without it.
+
+In the slow phase the process sits at 0.1 % CPU, so it is waiting rather than
+computing — something with about a 100 ms timeout. What that something is, I
+do not know.
+
+The practical consequence runs through the whole harness: **a fresh process is
+fast for its first 1.5 s, which is about 500 sparse passes.** That is why each
+scenario gets its own `Machine`, why scenarios stay in the low hundreds of
+passes, and why long timers are seeded rather than waited out.
 
 ### What it shows
 

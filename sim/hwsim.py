@@ -31,7 +31,8 @@ firmware is not patched and knows nothing about it.
 Why the panel is modelled at the byte level and the EEPROM at the pin level:
 
     uCsim has a wall at roughly 1.5 s of wall-clock time per session, after
-    which a command costs about 100 ms instead of 0.1 ms. Decoding the panel
+    which a command costs about 111 ms instead of 2.8. It is the age of the
+    process, not the work it has done - see sim/README.md. Decoding the panel
     bus pin by pin costs about 1100 stops per pass and hits that wall after
     twenty passes. So the two bit-bang primitives are short-circuited
     instead: at each I2C_Stop inside the key scan the model writes the byte

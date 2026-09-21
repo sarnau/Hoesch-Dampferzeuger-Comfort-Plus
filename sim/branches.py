@@ -267,6 +267,41 @@ EXTRA = [
  ('fragrance amount, hold down', 300, 450, (7, 30, 0),
      dict(script=hwsim.seq({40: K['DOWN'], 260: 0}))),
 
+ # The fan run-on timers count to 7200 and 24000 passes - three and ten
+ # minutes - so they are seeded just below each threshold and allowed to
+ # cross it. 0x1BFF and 0x5DBC are chosen so the low byte wraps on the way,
+ # which is a block of its own.
+ ('fan run-on, steam limit',   240, 450, (7, 30, 0),
+     dict(pokes=every(10, 60, 240, [iram16('AbluftRunOnA', 0x1BFF)]))),
+ ('fan run-on, idle limit',    240, 450, (23, 30, 0),
+     dict(script=hwsim.seq(hwsim.tap(40, K['ABLUFT']),
+                           hwsim.tap(80, K['ABLUFT'])),
+          pokes={120: [iram16('AbluftRunOnB', 0x5DBC)],
+                 160: [iram16('AbluftRunOnB', 0x5DBC)]})),
+
+ # manual mode: with automatic off, the Hand key toggles steam directly,
+ # which is the other half of Auto_EvaluateSchedule
+ ('hand key toggles steam',    240, 450, (7, 30, 0),
+     dict(nvram=nv(x0790=0x00, x0791=0x01),
+          script=hwsim.seq(hwsim.tap(60, K['HAND']),
+                           hwsim.tap(140, K['HAND']),
+                           hwsim.tap(200, K['HAND'])))),
+
+ # the editors time out and return to the normal screen if left alone
+ ('setpoint editor times out', 320, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['TEMPERATUR'], 110: 0},
+                           hwsim.tap(130, K['UP'])))),
+ ('clock editor times out',    320, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['UHRZEIT'], 110: 0},
+                           hwsim.tap(130, K['UP'])))),
+
+ # the heater's integral term, driven to both of its limits
+ ('regulator, integral clamps', 260, 200, (7, 30, 0),
+     dict(pokes=every(20, 40, 140, [iram16('Heat_CycleCount', 399),
+                                    iram16('Heat_Integral', 0x00FF)])
+              | every(20, 140, 260, [iram16('Heat_CycleCount', 399),
+                                     iram16('Heat_Integral', 0x0000)]))),
+
  # the two linearisation segments the earlier temperatures skipped: the
  # segment is chosen by the RAW code, so these are picked by ADC band
  ('idle, 36.0 C',             150, 360, (7, 30, 0),  {}),

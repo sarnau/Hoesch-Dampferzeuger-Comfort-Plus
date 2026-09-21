@@ -372,13 +372,13 @@ The blocks come from Ghidra's own `BasicBlockModel`
 It runs every scenario in the repository, about sixty of them, and takes
 several minutes.
 
-    union over all scenarios and the jig       887 / 961 blocks  =  92 %
-    of the 74 not reached, provably unreachable          13
-    so, of the blocks that CAN run                887 / 948  =  94 %
+    union over all scenarios and the jig       898 / 961 blocks  =  93 %
+    of the 63 not reached, provably unreachable          20
+    so, of the blocks that CAN run                898 / 941  =  95 %
 
 Against 100 % of functions. That gap is the point of measuring it.
 
-Nine rounds took it there, and the second is worth more than the number:
+Ten rounds took it there, and the second is worth more than the number:
 
 | | blocks | one-sided |
 |---|---|---|
@@ -391,6 +391,7 @@ Nine rounds took it there, and the second is worth more than the number:
 | the editors in both directions, the output tests | 860 = 89 % | 80 |
 | the service menu walked to its output tests | 877 = 91 % | 74 |
 | the relay test's third-test rejections | 887 = 92 % | 74 |
+| run-on timers, manual mode, editor timeouts | 898 = 93 % | 71 |
 
 **The isolated inputs.** `Auto_EvaluateSchedule` returns at its first line
 unless `P1.1` *Muenz* is made, so with it open the machine makes no steam, the
@@ -458,7 +459,7 @@ reached, `Restart` included — it exists only for the few instructions between
 
 ### What is still dark, and why
 
-74 blocks, and **thirteen of them cannot run at all**. Those are worth
+63 blocks, and **twenty of them cannot run at all**. Those are worth
 separating out, because no scenario will ever reach them:
 
 * **ten** in `FactoryTest_RelaySequence` — each case inlines
@@ -470,14 +471,31 @@ separating out, because no scenario will ever reach them:
   holding 0x00–0x0B minus 0x06: the dead `ScreenNum_Nibbles` case body at
   `16DA`, its jump-table entry at `167D`, and the switch's out-of-range exit
   at `1661`, which tests `ScreenNum >= 0x0C`.
+* **four** in `Outputs_UpdateP4`, all of them the `Req_P4_1_Unused` relay.
+  Every use of that request pair in the ROM only ever *clears* it, in
+  `Outputs_AllOff`; nothing asks for P4.1 on, so neither the pin's on-arm
+  (`1E5B`, `1E61`) nor its shadow bit (`1EE1`, `1EE6`) has an input that
+  reaches it.
+* **two** in `TestMode_LoopbackDetect` (`1900`, `1914`) — the high-byte
+  carries of the two 16-bit loopback counters, which reset at 8 and at 4/4,
+  so neither low byte can wrap. The same shape as the ten above.
+* **one** in `Key_Abluft_AndFanRunOn` (`0697`) — its `if (RunMode == 1)`
+  guard, which parks the run-on timers during the factory test. `ControlLoop`
+  calls `FactoryTest_RelaySequence` and returns the moment `RunMode` is 1, so
+  `Ui_Dispatch`, and therefore this function, is only ever entered with
+  `RunMode` at 0. The author defended against a state the dispatcher already
+  excludes.
 
-All thirteen are artefacts of how the values are typed and dispatched rather
-than paths the author wrote and forgot. The remaining 61 are reachable,
-roughly in order of size:
-* `Panel_BuildIndicatorFlags` — the 4 × 3 programme LED matrix, for rows this
-  harness never displays;
-* the programme editor's off-time and fragrance cases, `Clock_PlusMinute`'s
-  wrap, `Setpoint_Edit`'s clamps and the fan run-on timer — a few blocks each;
+Nearly all twenty are artefacts of how the values are typed and dispatched
+rather than paths the author wrote and forgot — the exception being that last
+guard, which is a small piece of genuine over-caution.
+
+The remaining **43 blocks, 314 bytes**, are reachable. They are a long tail:
+27 functions, most with one to three blocks left, so each further point now
+costs its own scenario rather than falling out of a lever that moves several
+at once. The largest are `Panel_BuildIndicatorFlags` (7 blocks, the programme
+LED matrix rows), then `Setpoint_Edit`, `FragrancePump_DoseTimer` and
+`NVRAM_ValidateAll` at 3 each.
 
 
 ## Giving the firmware something to talk to
@@ -548,8 +566,8 @@ key scan, the UI, and the write to battery-backed RAM.
     P4      matches exactly, in every scenario
 
     scenarios  13, all watched values agree (102 values)
-    coverage   93 of 93 functions = 100%, 887 of 961 blocks = 92%
-               (94% of the 948 blocks that can run at all)
+    coverage   93 of 93 functions = 100%, 898 of 961 blocks = 93%
+               (95% of the 941 blocks that can run at all)
     pins       panel I2C, EEPROM I2C and P4 identical in all three windows
     modelled   8 scenarios with live I2C, NTC and RTC - all agree
 

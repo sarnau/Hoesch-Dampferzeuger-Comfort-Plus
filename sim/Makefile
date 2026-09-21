@@ -5,7 +5,9 @@
 #   make signals    compare the pins - I2C buses and the relay port
 #   make hw         compare them with the I2C slaves, NTC and RTC modelled
 #   make coverage   how much of the original the scenarios execute, per function
-#   make branches   the same, per basic block - the honest number
+#   make branches   the same, per basic block - the honest number. Slow:
+#                   it runs every scenario in the repository, about 60 of
+#                   them, and takes several minutes.
 #
 # Needs SDCC (for s51, the uCsim 8051 simulator) on PATH.
 

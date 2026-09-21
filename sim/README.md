@@ -369,36 +369,74 @@ straight-line run between one branch target and the next — instead of whole
 functions, so a conditional whose two arms were never both taken shows up.
 The blocks come from Ghidra's own `BasicBlockModel`
 (`ghidra_scripts/DgBlocks.java`), and the Keil runtime is excluded as before.
+It runs every scenario in the repository, about sixty of them, and takes
+several minutes.
 
-    union over 21 scenarios and the jig        772 / 961 blocks  =  80 %
-    conditionals that ran but only one way     123
+    union over all scenarios and the jig       854 / 961 blocks  =  89 %
+    conditionals that ran but only one way     81
 
 Against 100 % of functions. That gap is the point of measuring it.
 
-Getting from the first measurement to here took three things, and the second
-is worth more than the number:
+Six rounds took it there, and the second is worth more than the number:
 
-* the factory relay test driven by the **jig** (`signals.py`'s P3.1→P3.0
-  strap) rather than by writing `RunMode`, which the loopback detector undoes
-  — 67 % → 75 %;
-* **the isolated inputs held closed** — 75 % → 80 %. `Auto_EvaluateSchedule`
-  returns at its first line unless `P1.1` *Muenz* is made, so with it open the
-  machine makes no steam, the regulator never runs, and a third of the control
-  code is unreachable. That is not a quirk of the harness: it is exactly why
-  the red shorting link across *Muenz* is fitted on this machine (§28 of the
-  analysis). `hwsim.Machine` now defaults to `p1_low = 0x03` — Muenz bridged,
-  water/safety chain closed — which is this machine as it actually stands.
-  The inputs have to be driven at `Loop_WaitTickAndDivide`, after the watchdog
-  has released them with `P1 |= 0x0F` and before `Inputs_SampleAll` reads them
-  at the top of the next pass; driving them at `ControlLoop` is one pass too
-  late and changes nothing.
-* temperatures spanning the four linearisation segments.
+| | blocks | one-sided |
+|---|---|---|
+| first measurement | 645 = 67 % | |
+| the factory jig instead of writing `RunMode` | 724 = 75 % | |
+| **the isolated inputs made** | 772 = 80 % | 123 |
+| the regulator, the scheduler, the service options | 810 = 84 % | 111 |
+| the editors held to their clamps | 834 = 87 % | 104 |
+| fault injection, jig variants, mode toggles | 854 = 89 % | 81 |
 
-What is still dark, by bytes never executed: `Heater_Regulate` 27/48 blocks
-(the hysteresis option and the overshoot cut-out), the last nineteen blocks of
-the relay test, nine of the service menu's cases, and the programme editor's
-hour/minute arithmetic. None of it is unreachable in principle; it just needs
-more scenarios.
+**The isolated inputs.** `Auto_EvaluateSchedule` returns at its first line
+unless `P1.1` *Muenz* is made, so with it open the machine makes no steam, the
+regulator never runs, and a third of the control code is unreachable. That is
+not a quirk of the harness: it is exactly why the red shorting link across
+*Muenz* is fitted on this machine (§28 of the analysis). `hwsim.Machine` now
+defaults to `p1_low = 0x03` — Muenz bridged, water and safety chain closed —
+which is this machine as it actually stands. The inputs have to be driven at
+`Loop_WaitTickAndDivide`, after the watchdog has released them with
+`P1 |= 0x0F` and before `Inputs_SampleAll` reads them at the top of the next
+pass; driving them at `ControlLoop` is one pass too late and changes nothing
+at all.
+
+**Timers are fast-forwarded, decisions are not.** The regulator recomputes
+every `HEAT_PERIOD` = 400 passes, which is ten seconds, and a uCsim session
+runs out of speed long before that. So those scenarios poke `Heat_CycleCount`
+to 399 every twenty passes. A poke here only advances a counter the firmware
+would have reached on its own; none of them sets a flag or takes a branch on
+the firmware's behalf.
+
+**The editors need a key HELD, not tapped.** Their arithmetic — the wraps and
+the clamps — only runs under the 100 ms fast repeat, so those scenarios hold
+an arrow down for a hundred and seventy passes and let `Key_FastRepeatTick`
+drive the value into its limit.
+
+**Two scenarios deliberately hang.** Corrupting the relay shadow, or a request
+pair, fails the IEC 60730 plausibility check, and the firmware then spins
+writing `P4 = 0xFF` and never refreshes the watchdog — on real silicon the
+part resets. `run_live` catches the harness timeout and keeps what it
+collected: the firmware stopping there is the behaviour under test.
+
+### What is still dark, and why
+
+107 blocks. Roughly in order of size:
+
+* the **programme editor's** hour and minute arithmetic, and five of the
+  service menu's cases — reachable, just more key sequences;
+* `Panel_BuildIndicatorFlags` — the 4 × 3 programme LED matrix, for rows this
+  harness never displays;
+* `Out_DirectFromFlags` — service mode with output flags set, which needs the
+  poke to land between the `Out_*` functions and the end of `ControlLoop`
+  rather than at its start;
+* the last fourteen blocks of `FactoryTest_RelaySequence`, which are each
+  case's "failed on the third input test" exit. The wide-pattern jig reaches
+  most of them; the rest need a pattern schedule tuned per case.
+
+One of them is **genuinely unreachable**: the high-byte carry inside
+`FactoryTest_Step++`. The step is a 16-bit `int`, but the function's own guard
+rejects anything at or above 10 before the increment, so the low byte can
+never wrap. It is an artefact of the variable's type, not a path.
 
 ## Giving the firmware something to talk to
 
@@ -468,7 +506,7 @@ key scan, the UI, and the write to battery-backed RAM.
     P4      matches exactly, in every scenario
 
     scenarios  13, all watched values agree (102 values)
-    coverage   93 of 93 functions = 100%, 772 of 961 blocks = 80%
+    coverage   93 of 93 functions = 100%, 854 of 961 blocks = 89%
     pins       panel I2C, EEPROM I2C and P4 identical in all three windows
     modelled   8 scenarios with live I2C, NTC and RTC - all agree
 

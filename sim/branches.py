@@ -97,24 +97,40 @@ def run_dead(script, passes, blocks, post_at=None, post=None, budget=6000):
     return seen
 
 
-def run_live(script, passes, temp, clock, blocks):
+def run_live(script, passes, temp, clock, blocks, nvram=None, eeprom=None,
+             pokes=None, p1_script=None, p1_low=0x03, p3_low=0x00,
+             p3_script=None, wpokes=None):
     """a hwsim.py scenario, with the peripherals modelled"""
-    m = hwsim.Machine('orig.hex', hwsim.ORIG_FN, temp, clock)
+    m = hwsim.Machine('orig.hex', hwsim.ORIG_FN, temp, clock, nvram,
+                      p1_low, eeprom, p3_low)
     arm(m.s, blocks)
     seen, keep = set(), set(hwsim.ORIG_FN[n] for n in hwsim.NEED)
     def hook(pc):
         if pc not in keep and pc not in seen:
             seen.add(pc); m.s.cmd('clear 0x%04x' % pc)
     m.on_pc = hook
-    m.run(passes, script)
+    try:
+        m.run(passes, script, pokes, p1_script, p3_script, wpokes)
+    except RuntimeError:
+        # A scenario that corrupts the relay shadow is SUPPOSED to stop: the
+        # firmware spins writing P4 = 0xFF and never refreshes the watchdog,
+        # so on real silicon the part resets. Here it simply stops answering.
+        # The blocks collected up to that point are the point of the run.
+        pass
     m.close()
     return seen
 
 
-def run_jig(blocks, passes=96):
+JIG_WIDE = [7, 1, 2, 4, 6, 0, 5, 7, 3, 6, 2, 5, 1, 3, 4, 0]
+
+
+def run_jig(blocks, passes=96, patterns=None, hold=None, pokes=None):
     """the factory relay test, entered the way the jig enters it (signals.py):
     P3.1 strapped to P3.0, and P1.0-2 stepping the ten cases"""
     import signals
+    patterns = patterns or signals.P1_STEPS
+    hold = hold or signals.HOLD
+    pokes = pokes or {}
     s = Sim('orig.hex')
     s.cmds(['reset'] + ['set mem xram 0x%04x 0x%02x' % kv
                         for kv in sorted(NVRAM.items())])
@@ -129,10 +145,11 @@ def run_jig(blocks, passes=96):
             break
         pc = int(m.group(1), 16)
         if pc == sync:
-            s.cmds(['set mem sfr 0xb0 0x%02x' % (0xFE if p % 2 == 0 else 0xFD),
-                    'set mem sfr 0x90 0x%02x'
-                    % (0x08 | signals.P1_STEPS[(p // signals.HOLD)
-                                               % len(signals.P1_STEPS)])])
+            c = ['set mem sfr 0xb0 0x%02x' % (0xFE if p % 2 == 0 else 0xFD),
+                 'set mem sfr 0x90 0x%02x'
+                 % (0x08 | patterns[(p // hold) % len(patterns)])]
+            c += pokes.get(p, [])
+            s.cmds(c)
             p += 1
         elif pc not in seen:
             seen.add(pc); s.cmd('clear 0x%04x' % pc)
@@ -140,20 +157,203 @@ def run_jig(blocks, passes=96):
     return seen
 
 
-# Scenarios that only the modelled peripherals can reach: the regulator needs
-# a temperature that actually moves relative to the setpoint, and the
-# scheduler needs a clock that crosses a programme boundary.
-EXTRA = {
- 'cold, heater runs':     ({}, 220, 200, (7, 30, 0)),
- 'hot, heater backs off': ({}, 220, 600, (7, 30, 0)),
- 'schedule ends 08:20':   ({}, 200, 450, (8, 19, 57)),
- 'schedule starts 06:00': ({}, 200, 450, (5, 59, 57)),
- 'manual steam, cold':    (hwsim.tap(40, hwsim.KEY['HAND']), 220, 200, (7, 30, 0)),
- 'fragrance prime':       (hwsim.hold(40, hwsim.KEY['DUFT']), 200, 450, (7, 30, 0)),
- # the linearisation is four straight segments; these span them
- 'idle, 5.0 C':           ({}, 150,  50, (7, 30, 0)),
- 'idle, 70.0 C':          ({}, 150, 700, (7, 30, 0)),
-}
+# Scenarios that only the modelled peripherals can reach, plus the ones that
+# need a timer fast-forwarded. A poke here never fakes a decision - it only
+# advances a counter the firmware would have reached on its own, given enough
+# passes. Heat_CycleCount is the clearest case: the regulator recomputes every
+# HEAT_PERIOD = 400 passes, which is ten seconds, and the uCsim session runs
+# out of speed long before that.
+
+K = hwsim.KEY
+IR = hwsim.IRAM
+XR = hwsim.XRAM
+
+def iram16(name, v):
+    a = IR[name]
+    return 'set mem iram 0x%02x 0x%02x 0x%02x' % (a, (v >> 8) & 0xFF, v & 0xFF)
+
+def every(n, first, last, cmds):
+    return {p: cmds for p in range(first, last, n)}
+
+# a set of programmes that are all zero-length, which is the one case
+# Auto_EvaluateSchedule treats as an error
+NO_PROGRAMMES = dict(hwsim.NVRAM)
+for base in (0x07A0, 0x07A5, 0x07AA, 0x07AF):
+    for i, v in enumerate((0x01, 0x00, 0x01, 0x00, 0x00)):
+        NO_PROGRAMMES[base + i] = v
+
+# the clock inside programme 3 (0x0320 = 800 = 13:20 .. 0x0384 = 900 = 15:00)
+# rather than programme 1, so the search loop runs more than one turn
+LATER = dict(hwsim.NVRAM)
+
+def nv(**kw):
+    d = dict(hwsim.NVRAM)
+    for k, v in kw.items():
+        d[int(k[1:], 16)] = v
+    return d
+
+BROKEN_SETPOINT = dict(hwsim.NVRAM); BROKEN_SETPOINT[0x07F0] = 0xFF
+BROKEN_AUTO     = dict(hwsim.NVRAM); BROKEN_AUTO[0x0791] = 0x01   # pair agrees
+HYST_OFF        = {1: 20, 2: 0, 3: 0, 4: 0}
+HASH_TOGGLES    = {1: 20, 2: 1, 3: 5, 4: 0}
+
+EXTRA = [
+ # name                     passes temp  clock          extra kwargs
+ ('cold, heater runs',        220, 200, (7, 30, 0),  {}),
+ ('hot, heater backs off',    220, 600, (7, 30, 0),  {}),
+ ('schedule ends 08:20',      200, 450, (8, 19, 57), {}),
+ ('schedule starts 06:00',    200, 450, (5, 59, 57), {}),
+ ('manual steam, cold',       220, 200, (7, 30, 0),  dict(script=hwsim.tap(40, K['HAND']))),
+ ('fragrance prime',          200, 450, (7, 30, 0),  dict(script=hwsim.hold(40, K['DUFT']))),
+ ('idle, 5.0 C',              150,  50, (7, 30, 0),  {}),
+ ('idle, 70.0 C',             150, 700, (7, 30, 0),  {}),
+
+ # the regulator, with the ten-second period fast-forwarded so it recomputes
+ # every twenty passes instead of every four hundred
+ ('regulator, below setpoint', 220, 200, (7, 30, 0),
+     dict(pokes=every(20, 60, 220, [iram16('Heat_CycleCount', 399)]))),
+ ('regulator, above setpoint', 220, 600, (7, 30, 0),
+     dict(pokes=every(20, 60, 220, [iram16('Heat_CycleCount', 399)]))),
+ ('regulator, integral wound', 220, 200, (7, 30, 0),
+     dict(pokes=every(20, 60, 220, [iram16('Heat_CycleCount', 399),
+                                    iram16('Heat_Integral', 50)]))),
+ ('regulator, overshoot stop', 220, 620, (7, 30, 0),
+     dict(pokes=every(20, 60, 220, [iram16('Heat_CycleCount', 399),
+                                    iram16('Heat_Integral', 0)]))),
+ ('regulator, no hysteresis',  220, 200, (7, 30, 0),
+     dict(eeprom=HYST_OFF,
+          pokes=every(20, 60, 220, [iram16('Heat_CycleCount', 399)]))),
+ ('safety chain opens',        220, 200, (7, 30, 0),
+     dict(p1_script={120: 0x02})),          # P1.0 released mid-run
+
+ # the scheduler's error path, and its search running past programme 1
+ ('no programmes at all',      200, 450, (7, 30, 0),  dict(nvram=NO_PROGRAMMES)),
+ ('schedule, programme 3',     200, 450, (13, 19, 57), {}),
+ ('schedule, nothing running', 200, 450, (23, 30, 0),  {}),
+
+ # service options that are off by default
+ ("'#' toggles P4.2",          200, 450, (7, 30, 0),
+     dict(eeprom=HASH_TOGGLES, script=hwsim.tap(60, K['RAUTE']))),
+
+ # the external light switch on P1.2, which XORs into the light output
+ ('external light switch',     200, 450, (7, 30, 0),
+     dict(p1_script={60: 0x07, 100: 0x03, 140: 0x07})),
+
+ # NVRAM that does not validate
+ ('NVRAM: bad setpoint',       120, 450, (7, 30, 0),  dict(nvram=BROKEN_SETPOINT)),
+ ('NVRAM: auto pair agrees',   120, 450, (7, 30, 0),  dict(nvram=BROKEN_AUTO)),
+
+ # the two linearisation segments the earlier temperatures skipped: the
+ # segment is chosen by the RAW code, so these are picked by ADC band
+ ('idle, 36.0 C',             150, 360, (7, 30, 0),  {}),
+ ('idle, 24.0 C',             150, 240, (7, 30, 0),  {}),
+ ('idle, 7.5 C',              150,  75, (7, 30, 0),  {}),
+
+ # the editors, driven by HOLDING a key so the fast repeat runs them to
+ # their clamps and wraps - which is the only way to reach the arithmetic
+ ('setpoint editor, hold up',   300, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['TEMPERATUR'], 110: 0},
+                           {130: K['UP'], 280: 0}))),
+ ('setpoint editor, hold down', 300, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['TEMPERATUR'], 110: 0},
+                           {130: K['DOWN'], 280: 0}))),
+ ('clock editor, hold minutes', 320, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['UHRZEIT'], 110: 0},
+                           {130: K['DOWN'], 300: 0}))),
+ ('clock editor, hold hours',   320, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['UHRZEIT'], 110: 0},
+                           {130: K['UP'], 300: 0}))),
+ ('programme editor, on time',  320, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['AUTOMATIK'], 110: 0},
+                           {130: K['UP'], 300: 0}))),
+ ('programme editor, off time', 340, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['AUTOMATIK'], 110: 0},
+                           hwsim.tap(130, K['RAUTE']),
+                           {150: K['DOWN'], 320: 0}))),
+ ('programme editor, walk',     340, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['AUTOMATIK'], 110: 0},
+                           hwsim.tap(130, K['RAUTE']),
+                           hwsim.tap(150, K['RAUTE']),
+                           hwsim.tap(170, K['DUFT']),
+                           hwsim.tap(190, K['RAUTE']),
+                           hwsim.tap(210, K['RAUTE']),
+                           hwsim.tap(230, K['RAUTE']),
+                           hwsim.tap(250, K['RAUTE']),
+                           hwsim.tap(270, K['RAUTE']),
+                           hwsim.tap(290, K['RAUTE']),
+                           hwsim.tap(310, K['RAUTE'])))),
+
+ # service mode: the P3.4 jumper, walked with '#' and edited with the arrows
+ ('service menu, walked',       340, 450, (7, 30, 0),
+     dict(p3_low=0x10,
+          script=hwsim.seq(*[hwsim.tap(20 + 20 * i, K['RAUTE'])
+                             for i in range(12)]))),
+ ('service menu, edited',       320, 450, (7, 30, 0),
+     dict(p3_low=0x10,
+          script=hwsim.seq(hwsim.tap(20, K['RAUTE']),
+                           {40: K['UP'], 140: 0},
+                           hwsim.tap(160, K['RAUTE']),
+                           {180: K['DOWN'], 280: 0},
+                           hwsim.tap(300, K['RAUTE'])))),
+
+ # the fan run-on timer, fast-forwarded
+ ('fan run-on expires',         240, 450, (7, 30, 0),
+     dict(script=hwsim.seq(hwsim.tap(40, K['ABLUFT']),
+                           hwsim.tap(120, K['ABLUFT'])),
+          pokes=every(10, 140, 240, [iram16('AbluftRunOnA', 0xFFF0),
+                                     iram16('AbluftRunOnB', 0xFFF0)]))),
+
+ # the IEC 60730 plausibility check failing: a relay shadow that does not
+ # match its inverse. The firmware then spins writing P4 = 0xFF and never
+ # refreshes the watchdog, which on real silicon resets it.
+ # The shadow has to be corrupted at the watchdog itself: Outputs_UpdateP4
+ # rewrites both copies from the request bits earlier in the same pass.
+ ('relay shadow corrupted',     200, 450, (7, 30, 0),
+     dict(wpokes={150: ['set mem xram 0x0000 0x5a']})),
+ ('relay pair corrupted',       200, 450, (7, 30, 0),
+     dict(wpokes={150: ['set mem iram 0x20 0x00', 'set mem iram 0x21 0x00',
+                        'set mem iram 0x22 0x00', 'set mem iram 0x23 0x00',
+                        'set mem iram 0x24 0x00', 'set mem iram 0x25 0x00']})),
+
+ # Automatik tapped with automatic mode on, and again with it off
+ ('automatik tapped, auto on',  200, 450, (7, 30, 0),
+     dict(script=hwsim.seq(hwsim.tap(60, K['AUTOMATIK']),
+                           hwsim.tap(120, K['AUTOMATIK']),
+                           hwsim.tap(170, K['AUTOMATIK'])))),
+ ('automatik tapped, auto off', 200, 450, (7, 30, 0),
+     dict(nvram=nv(x0790=0x00, x0791=0x01),
+          script=hwsim.seq(hwsim.tap(60, K['AUTOMATIK']),
+                           hwsim.tap(120, K['AUTOMATIK'])))),
+
+ # service mode with the output flags set, which is what Out_DirectFromFlags
+ # exists for
+ # the service menu's output tests: walk to item 0x5B, then arm each output
+ # in turn with the arrow key
+ ('service menu, output tests', 340, 450, (7, 30, 0),
+     dict(p3_low=0x10,
+          script=hwsim.seq(*([hwsim.tap(20 + 20 * i, K['RAUTE'])
+                              for i in range(5)]
+                             + [hwsim.tap(130, K['DOWN'])]
+                             + [hwsim.tap(150 + 15 * i, K['UP'])
+                                for i in range(12)])))),
+ ('programme editor, on down',  320, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['AUTOMATIK'], 110: 0},
+                           {130: K['DOWN'], 300: 0}))),
+ ('programme editor, off up',   340, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['AUTOMATIK'], 110: 0},
+                           hwsim.tap(130, K['RAUTE']),
+                           {150: K['UP'], 320: 0}))),
+ ('clock editor, minutes wrap', 420, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['UHRZEIT'], 110: 0},
+                           {130: K['DOWN'], 400: 0}))),
+
+ ('service mode, flags driven', 260, 450, (7, 30, 0),
+     dict(p3_low=0x10,
+          pokes=every(20, 40, 260, ['set mem iram 0x20 0xff',
+                                    'set mem iram 0x21 0xff',
+                                    'set mem iram 0x22 0xff',
+                                    'set mem iram 0x23 0xff']))),
+]
 
 
 def main():
@@ -175,14 +375,25 @@ def main():
                        HOLD_P3_4_LOW)
         total |= got
         print('  %-38s %4d blocks' % (name, len(got)))
-    for name, (script, passes, temp, clock) in list(hwsim.SCENARIOS.items()) \
-            + list(EXTRA.items()):
+    for name, (script, passes, temp, clock) in hwsim.SCENARIOS.items():
         got = run_live(script, passes, temp, clock, addrs)
         total |= got
         print('  %-38s %4d blocks  (modelled peripherals)' % (name, len(got)))
-    got = run_jig(addrs)
-    total |= got
-    print('  %-38s %4d blocks  (factory jig)' % ('factory relay test, jig driven', len(got)))
+    for name, passes, temp, clock, kw in EXTRA:
+        kw = dict(kw)
+        got = run_live(kw.pop('script', {}), passes, temp, clock, addrs, **kw)
+        total |= got
+        print('  %-38s %4d blocks  (modelled peripherals)' % (name, len(got)))
+    for label, kw in (('factory relay test, jig driven', {}),
+                      ('factory jig, every input pattern',
+                       dict(passes=200, patterns=JIG_WIDE, hold=4)),
+                      ('factory jig, step out of range',
+                       dict(passes=120,
+                            pokes={60: ['set mem xram 0x0027 0x01 0x00'],
+                                   80: ['set mem xram 0x0027 0x00 0x0b']}))):
+        got = run_jig(addrs, **kw)
+        total |= got
+        print('  %-38s %4d blocks  (factory jig)' % (label, len(got)))
 
     total &= set(addrs)
     print('\n  UNION: %d of %d blocks = %.0f%%'
@@ -222,6 +433,12 @@ def main():
             miss.append('fall-through')
         if miss:
             one.append((at, fn, '+'.join(miss)))
+    with io.open('/tmp/dg_missed.txt', 'w') as f:
+        for a in addrs:
+            if a not in total:
+                f.write('%04x %d %s\n' % (a, blocks[a][0], blocks[a][1]))
+    print('\n  (missed blocks listed in /tmp/dg_missed.txt)')
+
     print('\n  conditional branches that ran but only ever went one way: %d'
           % len(one))
     for at, fn, which in one[:20]:

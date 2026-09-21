@@ -67,13 +67,13 @@ def orig_symbols():
 SYM = orig_symbols()
 IRAM, XRAM = SYM['INTMEM'], SYM['EXTMEM']
 NEED = ('ControlLoop', 'Panel_ReadKeys_PCF8574', 'I2C_Stop', 'Eep_Start_SendAddr',
-        'Loop_WaitTickAndDivide')
+        'Loop_WaitTickAndDivide', 'Watchdog_ServiceAndCheck')
 ORIG_FN = dict(ORIG, **{n: SYM['FUNC'][n] for n in NEED if n in SYM['FUNC']})
 
 
 class Machine:
     def __init__(self, hexfile, fn, temp_dC=450, clock=(7, 30, 0), nvram=None,
-                 p1_low=0x03):
+                 p1_low=0x03, eeprom=None, p3_low=0x00):
         """p1_low: the isolated inputs held LOW, which is what a made contact
         looks like - the debouncers take ~P1, so a closed contact reads 1.
         The default is this machine as it stands: P1.1 Muenz bridged by the
@@ -82,11 +82,11 @@ class Machine:
         both open the scheduler returns at its first line and two thirds of
         the control code never runs."""
         self.s = Sim(hexfile)
-        self.p1_low = p1_low
+        self.p1_low, self.p3_low = p1_low, p3_low
         self.fn = fn
         self.addat = hw.addat_for(temp_dC)
         self.pad = {0x20: hw.PCF8574(0x20), 0x21: hw.PCF8574(0x21)}
-        self.eep = hw.EEPROM24C(image=EEPROM_IMAGE)
+        self.eep = hw.EEPROM24C(image=eeprom or EEPROM_IMAGE)
         self.bus5 = hw.I2CBus([self.eep])
         self.rtc = hw.M48T02(*clock)
         self.master_sda5, self.forced5 = 1, None
@@ -194,8 +194,18 @@ class Machine:
         self.last_rtc = r
 
     # --------------------------------------------------------------- the loop
-    def run(self, passes, script=None):
-        script = script or {}
+    def run(self, passes, script=None, pokes=None, p1_script=None,
+            p3_script=None, wpokes=None):
+        """script: {pass: key mask}. pokes: {pass: [uCsim commands]}, for
+        fast-forwarding a timer that would otherwise need thousands of passes.
+        p1_script: {pass: new p1_low}, for opening and closing the isolated
+        inputs part-way through."""
+        script, pokes = script or {}, pokes or {}
+        p1_script, p3_script = p1_script or {}, p3_script or {}
+        # wpokes land at Watchdog_ServiceAndCheck, which is the only moment
+        # between Outputs_UpdateP4 writing the relay shadow and the
+        # plausibility check reading it back
+        wpokes = wpokes or {}
         fn = self.fn
         while self.passes < passes:
             out = self.s.cmd('run')
@@ -221,6 +231,9 @@ class Machine:
             elif pc == fn['Eep_Start_SendAddr']:
                 if self.p5_bp is None:
                     self.p5_bp = self._bp_on(P5)
+            elif pc == fn['Watchdog_ServiceAndCheck']:
+                if self.passes in wpokes:
+                    self.s.cmds(wpokes[self.passes])
             elif pc == fn['Loop_WaitTickAndDivide']:
                 # The isolated inputs have to be driven HERE, at the end of
                 # the pass: Watchdog_ServiceAndCheck has just done P1 |= 0x0F
@@ -233,10 +246,18 @@ class Machine:
                     if mm:
                         v = int(mm.group(1), 16) & ~self.p1_low & 0xFF
                         self.s.cmd('set mem sfr 0x%02x 0x%02x' % (P1, v))
+                if self.p3_low:                 # P3.4 low is the Service jumper
+                    self.s.cmd('set mem sfr 0xb0 0x%02x' % (0xFF & ~self.p3_low))
             elif pc == fn['ControlLoop']:
                 self._pass_step()
                 if self.passes in script:
                     self.press(script[self.passes])
+                if self.passes in p1_script:
+                    self.p1_low = p1_script[self.passes]
+                if self.passes in p3_script:
+                    self.p3_low = p3_script[self.passes]
+                if self.passes in pokes:
+                    self.s.cmds(pokes[self.passes])
         return self
 
     def close(self):

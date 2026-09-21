@@ -408,6 +408,69 @@ EXTRA = [
           script=hwsim.seq(hwsim.tap(20, K['RAUTE']),
                            {60: K['UP'], 300: 0}))),
 
+ # --- the last cluster. These are all carries and clamps, and which key
+ # sequence happens to land on one is hard to predict, so the edit buffer is
+ # seeded AT the boundary on every few passes while the editor is open and
+ # the key is held. The firmware still does the arithmetic and still takes
+ # the branch; only the starting value is chosen.
+
+ # Clock_EditBuf++ with the low byte at 0xFF, in both inlined copies of
+ # Clock_AddMinute - the tap path and the fast-repeat path
+ ('clock minute carry',        300, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['UHRZEIT'], 110: 0},
+                           {130: K['DOWN'], 280: 0}),
+          pokes=every(6, 130, 300, [xram16(0x0014, 255)]))),
+ ('clock minute carry, taps',  300, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['UHRZEIT'], 110: 0},
+                           *[hwsim.tap(140 + 20 * i, K['DOWN'])
+                             for i in range(7)]),
+          pokes=every(20, 135, 300, [xram16(0x0014, 255)]))),
+
+ # Fragrance_EditBuf++ with the low byte at 0xFF
+ ('fragrance buffer carry',    260, 450, (7, 30, 0),
+     dict(script=hwsim.seq(hwsim.tap(40, K['UP']),
+                           *[hwsim.tap(80 + 20 * i, K['DOWN'])
+                             for i in range(7)]),
+          pokes=every(20, 75, 260, [xram16(0x001A, 255)]))),
+
+ # PumpDoseCount++ with the low byte at 0xFF, while dosing is actually on
+ ('dose count carry',          300, 450, (7, 30, 0),
+     dict(nvram=nv(x0790=0x00, x0791=0x01, x07C0=0x00, x07C1=0x02),
+          script=hwsim.seq(hwsim.tap(60, K['HAND']),
+                           hwsim.tap(120, K['DUFT'])),
+          pokes=every(6, 160, 300, [iram16('PumpDoseCount', 0x00FF)]))),
+
+ # the setpoint editor driven hard against both of its limits
+ ('setpoint clamp, high',      300, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['TEMPERATUR'], 110: 0},
+                           {130: K['UP'], 280: 0}),
+          pokes=every(6, 130, 300, [xram16(0x0012, 0x02FF)]))),
+ ('setpoint clamp, low',       300, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['TEMPERATUR'], 110: 0},
+                           {130: K['DOWN'], 280: 0}),
+          pokes=every(6, 130, 300, [xram16(0x0012, 0x0000)]))),
+
+ # the programme editor's OFF time pushed below the ON time, which is the
+ # floor it clamps to, and a walk through all four programmes so the editor
+ # runs off the end
+ ('programme off below floor', 340, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['AUTOMATIK'], 110: 0},
+                           hwsim.tap(130, K['RAUTE']),
+                           {150: K['DOWN'], 320: 0}),
+          pokes=every(6, 150, 340, [xram16(0x0018, 600)]))),
+ ('programme editor, all four', 360, 450, (7, 30, 0),
+     dict(script=hwsim.seq({20: K['AUTOMATIK'], 110: 0},
+                           *[hwsim.tap(130 + 18 * i, K['RAUTE'])
+                             for i in range(13)]))),
+
+ # NVRAM whose individual checks fail one at a time
+ ('NVRAM: setpoint too high',  120, 450, (7, 30, 0),
+     dict(nvram=nv(x07F0=0x7F, x07F1=0xFF))),
+ ('NVRAM: programme reversed', 120, 450, (7, 30, 0),
+     dict(nvram=nv(x07A0=0x05, x07A1=0xDC, x07A2=0x00, x07A3=0x0A))),
+ ('NVRAM: fragrance absurd',   120, 450, (7, 30, 0),
+     dict(nvram=nv(x07C0=0x7F, x07C1=0xFF))),
+
  # the two linearisation segments the earlier temperatures skipped: the
  # segment is chosen by the RAW code, so these are picked by ADC band
  ('idle, 36.0 C',             150, 360, (7, 30, 0),  {}),

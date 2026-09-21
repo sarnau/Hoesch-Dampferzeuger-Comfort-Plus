@@ -372,13 +372,13 @@ The blocks come from Ghidra's own `BasicBlockModel`
 It runs every scenario in the repository, about sixty of them, and takes
 several minutes.
 
-    union over all scenarios and the jig       917 / 961 blocks  =  95 %
-    of the 44 not reached, provably unreachable          24
-    so, of the blocks that CAN run                917 / 937  =  98 %
+    union over all scenarios and the jig       924 / 961 blocks  =  96 %
+    of the 37 not reached, provably unreachable          24
+    so, of the blocks that CAN run                924 / 937  =  99 %
 
 Against 100 % of functions. That gap is the point of measuring it.
 
-Twelve rounds took it there, and the second is worth more than the number:
+Thirteen rounds took it there, and the second is worth more than the number:
 
 | | blocks | one-sided |
 |---|---|---|
@@ -394,6 +394,7 @@ Twelve rounds took it there, and the second is worth more than the number:
 | run-on timers, manual mode, editor timeouts | 898 = 93 % | 71 |
 | the long tail: timeouts, wraps, taps | 911 = 95 % | 47 |
 | 16-bit carries, clamps, service timeouts | 917 = 95 % | 44 |
+| edit buffers seeded at their boundaries | 924 = 96 % | 37 |
 
 **The isolated inputs.** `Auto_EvaluateSchedule` returns at its first line
 unless `P1.1` *Muenz* is made, so with it open the machine makes no steam, the
@@ -461,7 +462,7 @@ reached, `Restart` included — it exists only for the few instructions between
 
 ### What is still dark, and why
 
-44 blocks, and **twenty-four of them cannot run at all**. Those are worth
+37 blocks, and **twenty-four of them cannot run at all**. Those are worth
 separating out, because no scenario will ever reach them:
 
 * **ten** in `FactoryTest_RelaySequence` — each case inlines
@@ -505,12 +506,18 @@ dispatched. Three are not, and are the more interesting for it: the
 `RunMode` guard, the oscillator stop, and the arrow-tap tail — capabilities
 the author wrote and then wired out of reach.
 
-The remaining **20 blocks, 141 bytes**, are reachable. Over half of them are
-the programme editor's hour and minute arithmetic (`Prog_EditOnTime`,
-`Prog_EditOffTime`, `Prog_EditFragrance` — 80 bytes between them) and the
-clock editor's minute carry (23 bytes). The rest are single blocks:
-`Setpoint_Edit`'s two repeat arms, `NVRAM_ValidateAll`'s three one-byte
-failure flags, and the clamp in `Service_EditByteParam`.
+The remaining **13 blocks, 90 bytes**, are reachable. Over half is the
+programme editor's own clamping — `Prog_EditOnTime` and `Prog_EditOffTime`,
+52 bytes — and the rest are single blocks scattered one per function.
+
+**Seeding a buffer at its boundary** is what got the last round. Which key
+sequence lands on a particular carry or clamp turned out to be very hard to
+predict — several scenarios that looked as though they must fire did not,
+and reading the source did not explain why. So those scenarios seed the edit
+buffer *at* the limit every few passes while the editor is open and the key
+is held. The firmware still does its own arithmetic and still chooses its
+own branch; only the starting value is supplied, which is the same rule the
+rest of the harness follows.
 
 Two techniques got most of the last round, and both are worth knowing:
 
@@ -594,8 +601,8 @@ key scan, the UI, and the write to battery-backed RAM.
     P4      matches exactly, in every scenario
 
     scenarios  13, all watched values agree (102 values)
-    coverage   93 of 93 functions = 100%, 917 of 961 blocks = 95%
-               (98% of the 937 blocks that can run at all)
+    coverage   93 of 93 functions = 100%, 924 of 961 blocks = 96%
+               (99% of the 937 blocks that can run at all)
     pins       panel I2C, EEPROM I2C and P4 identical in all three windows
     modelled   8 scenarios with live I2C, NTC and RTC - all agree
 

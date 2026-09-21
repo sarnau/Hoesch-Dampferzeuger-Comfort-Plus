@@ -372,12 +372,12 @@ The blocks come from Ghidra's own `BasicBlockModel`
 It runs every scenario in the repository, about sixty of them, and takes
 several minutes.
 
-    union over all scenarios and the jig       860 / 961 blocks  =  89 %
-    conditionals that ran but only one way     80
+    union over all scenarios and the jig       877 / 961 blocks  =  91 %
+    conditionals that ran but only one way     74
 
 Against 100 % of functions. That gap is the point of measuring it.
 
-Seven rounds took it there, and the second is worth more than the number:
+Eight rounds took it there, and the second is worth more than the number:
 
 | | blocks | one-sided |
 |---|---|---|
@@ -388,6 +388,7 @@ Seven rounds took it there, and the second is worth more than the number:
 | the editors held to their clamps | 834 = 87 % | 104 |
 | fault injection, jig variants, mode toggles | 854 = 89 % | 81 |
 | the editors in both directions, the output tests | 860 = 89 % | 80 |
+| the service menu walked to its output tests | 877 = 91 % | 74 |
 
 **The isolated inputs.** `Auto_EvaluateSchedule` returns at its first line
 unless `P1.1` *Muenz* is made, so with it open the machine makes no steam, the
@@ -455,15 +456,11 @@ reached, `Restart` included — it exists only for the few instructions between
 
 ### What is still dark, and why
 
-101 blocks. Roughly in order of size:
-
-* five of the **service menu's** cases and two of the programme editor's —
-  reachable, just more key sequences;
+84 blocks. Roughly in order of size:
 * `Panel_BuildIndicatorFlags` — the 4 × 3 programme LED matrix, for rows this
   harness never displays;
-* `Out_DirectFromFlags` — service mode with output flags set, which needs the
-  poke to land between the `Out_*` functions and the end of `ControlLoop`
-  rather than at its start;
+* the programme editor's off-time and fragrance cases, `Clock_PlusMinute`'s
+  wrap, `Setpoint_Edit`'s clamps and the fan run-on timer — a few blocks each;
 * the last fourteen blocks of `FactoryTest_RelaySequence`, which are each
   case's "failed on the third input test" exit. The wide-pattern jig reaches
   most of them; the rest need a pattern schedule tuned per case.
@@ -541,7 +538,7 @@ key scan, the UI, and the write to battery-backed RAM.
     P4      matches exactly, in every scenario
 
     scenarios  13, all watched values agree (102 values)
-    coverage   93 of 93 functions = 100%, 860 of 961 blocks = 89%
+    coverage   93 of 93 functions = 100%, 877 of 961 blocks = 91%
     pins       panel I2C, EEPROM I2C and P4 identical in all three windows
     modelled   8 scenarios with live I2C, NTC and RTC - all agree
 

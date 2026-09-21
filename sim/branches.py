@@ -327,15 +327,42 @@ EXTRA = [
 
  # service mode with the output flags set, which is what Out_DirectFromFlags
  # exists for
- # the service menu's output tests: walk to item 0x5B, then arm each output
- # in turn with the arrow key
+ # The service menu's output tests. Five '#' walk 0 -> 1 -> 2 -> 3 -> 4 -> 9,
+ # an arrow drops from the summary into the output section at 0x5B, and then
+ # each item needs an arrow to arm its output and a '#' to move on. Arming
+ # every one of the six is what puts Out_DirectFromFlags through both arms of
+ # each of its six ternaries.
  ('service menu, output tests', 340, 450, (7, 30, 0),
      dict(p3_low=0x10,
           script=hwsim.seq(*([hwsim.tap(20 + 20 * i, K['RAUTE'])
                               for i in range(5)]
-                             + [hwsim.tap(130, K['DOWN'])]
-                             + [hwsim.tap(150 + 15 * i, K['UP'])
-                                for i in range(12)])))),
+                             + [hwsim.tap(120, K['DOWN'])]
+                             + [hwsim.tap(140 + 30 * i, K['UP'])
+                                for i in range(6)]
+                             + [hwsim.tap(155 + 30 * i, K['RAUTE'])
+                                for i in range(6)])))),
+
+ # '#' with both arrows, held two seconds at the version item, is the
+ # service-parameter reset
+ ('service parameters reset', 260, 450, (7, 30, 0),
+     dict(p3_low=0x10,
+          script={40: K['RAUTE'] | K['UP'] | K['DOWN'], 220: 0})),
+
+ # the temperature trim, item 4, moved in both directions
+ ('service menu, trim edited', 340, 450, (7, 30, 0),
+     dict(p3_low=0x10,
+          script=hwsim.seq(*([hwsim.tap(20 + 20 * i, K['RAUTE'])
+                              for i in range(4)]
+                             + [{120: K['UP'], 200: 0},
+                                {220: K['DOWN'], 300: 0},
+                                hwsim.tap(320, K['RAUTE'])])))),
+
+ # a programme whose fragrance byte is 0 rather than 1, and one that is
+ # neither, which is the case the scheduler's two ifs both decline
+ ('schedule, fragrance off',   200, 450, (7, 30, 0),
+     dict(nvram=nv(x07A4=0x00))),
+ ('schedule, fragrance junk',  200, 450, (7, 30, 0),
+     dict(nvram=nv(x07A4=0x07))),
  ('programme editor, on down',  320, 450, (7, 30, 0),
      dict(script=hwsim.seq({20: K['AUTOMATIK'], 110: 0},
                            {130: K['DOWN'], 300: 0}))),
@@ -387,6 +414,8 @@ def main():
     for label, kw in (('factory relay test, jig driven', {}),
                       ('factory jig, every input pattern',
                        dict(passes=200, patterns=JIG_WIDE, hold=4)),
+                      ('factory jig, one pass per pattern',
+                       dict(passes=260, patterns=JIG_WIDE, hold=1)),
                       ('factory jig, step out of range',
                        dict(passes=120,
                             pokes={60: ['set mem xram 0x0027 0x01 0x00'],

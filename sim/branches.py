@@ -123,6 +123,19 @@ def run_live(script, passes, temp, clock, blocks, nvram=None, eeprom=None,
 
 JIG_WIDE = [7, 1, 2, 4, 6, 0, 5, 7, 3, 6, 2, 5, 1, 3, 4, 0]
 
+# For each of the ten cases in turn: the pattern that passes its first two
+# input tests and fails the THIRD, then the pattern that satisfies it. Those
+# third-test rejections are the last reachable blocks in the relay test, and
+# a pattern only reaches one if the sequence happens to be sitting on that
+# case at the time - so the schedule is built per case rather than cycled.
+#
+#   gate 111 -> near miss 110      gate 101 -> near miss 100
+#   gate 110 -> near miss 111      gate 011 -> near miss 010
+JIG_GATES  = [7, 6, 5, 3, 6, 5, 3, 6, 5, 3]
+JIG_MISSES = [6, 7, 4, 2, 7, 4, 2, 7, 4, 2]
+JIG_NEARMISS = [p for i in range(10)
+                for p in [JIG_MISSES[i]] * 3 + [JIG_GATES[i]] * 3]
+
 
 def run_jig(blocks, passes=96, patterns=None, hold=None, pokes=None):
     """the factory relay test, entered the way the jig enters it (signals.py):
@@ -242,6 +255,17 @@ EXTRA = [
  # NVRAM that does not validate
  ('NVRAM: bad setpoint',       120, 450, (7, 30, 0),  dict(nvram=BROKEN_SETPOINT)),
  ('NVRAM: auto pair agrees',   120, 450, (7, 30, 0),  dict(nvram=BROKEN_AUTO)),
+
+ # the factory-defaults loader runs for 120 passes from UiState 7, so it
+ # needs a scenario long enough to see it through
+ ('defaults loader, complete',  260, 450, (7, 30, 0),
+     dict(pokes={20: ['set mem iram 0x58 0x07']})),
+
+ # the fragrance amount editor, driven to its clamp
+ ('fragrance amount, hold up',  300, 450, (7, 30, 0),
+     dict(script=hwsim.seq({40: K['UP'], 260: 0}))),
+ ('fragrance amount, hold down', 300, 450, (7, 30, 0),
+     dict(script=hwsim.seq({40: K['DOWN'], 260: 0}))),
 
  # the two linearisation segments the earlier temperatures skipped: the
  # segment is chosen by the RAW code, so these are picked by ADC band
@@ -416,6 +440,8 @@ def main():
                        dict(passes=200, patterns=JIG_WIDE, hold=4)),
                       ('factory jig, one pass per pattern',
                        dict(passes=260, patterns=JIG_WIDE, hold=1)),
+                      ('factory jig, near misses per case',
+                       dict(passes=140, patterns=JIG_NEARMISS, hold=1)),
                       ('factory jig, step out of range',
                        dict(passes=120,
                             pokes={60: ['set mem xram 0x0027 0x01 0x00'],

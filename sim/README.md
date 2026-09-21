@@ -372,12 +372,13 @@ The blocks come from Ghidra's own `BasicBlockModel`
 It runs every scenario in the repository, about sixty of them, and takes
 several minutes.
 
-    union over all scenarios and the jig       877 / 961 blocks  =  91 %
-    conditionals that ran but only one way     74
+    union over all scenarios and the jig       887 / 961 blocks  =  92 %
+    of the 74 not reached, provably unreachable          13
+    so, of the blocks that CAN run                887 / 948  =  94 %
 
 Against 100 % of functions. That gap is the point of measuring it.
 
-Eight rounds took it there, and the second is worth more than the number:
+Nine rounds took it there, and the second is worth more than the number:
 
 | | blocks | one-sided |
 |---|---|---|
@@ -389,6 +390,7 @@ Eight rounds took it there, and the second is worth more than the number:
 | fault injection, jig variants, mode toggles | 854 = 89 % | 81 |
 | the editors in both directions, the output tests | 860 = 89 % | 80 |
 | the service menu walked to its output tests | 877 = 91 % | 74 |
+| the relay test's third-test rejections | 887 = 92 % | 74 |
 
 **The isolated inputs.** `Auto_EvaluateSchedule` returns at its first line
 unless `P1.1` *Muenz* is made, so with it open the machine makes no steam, the
@@ -456,19 +458,27 @@ reached, `Restart` included — it exists only for the few instructions between
 
 ### What is still dark, and why
 
-84 blocks. Roughly in order of size:
+74 blocks, and **thirteen of them cannot run at all**. Those are worth
+separating out, because no scenario will ever reach them:
+
+* **ten** in `FactoryTest_RelaySequence` — each case inlines
+  `FactoryTest_Step++` as a 16-bit increment, and the carry into the high byte
+  is its own block. The function's guard rejects any step at or above 10
+  *before* the increment, so the low byte can never reach 0xFF and the carry
+  can never run. `19C6 19F9 1A2C 1A5F 1A92 1AC5 1AF8 1B2B 1B6C 1B91`.
+* **three** in `Panel_Update`, all consequences of `ScreenNum` only ever
+  holding 0x00–0x0B minus 0x06: the dead `ScreenNum_Nibbles` case body at
+  `16DA`, its jump-table entry at `167D`, and the switch's out-of-range exit
+  at `1661`, which tests `ScreenNum >= 0x0C`.
+
+All thirteen are artefacts of how the values are typed and dispatched rather
+than paths the author wrote and forgot. The remaining 61 are reachable,
+roughly in order of size:
 * `Panel_BuildIndicatorFlags` — the 4 × 3 programme LED matrix, for rows this
   harness never displays;
 * the programme editor's off-time and fragrance cases, `Clock_PlusMinute`'s
   wrap, `Setpoint_Edit`'s clamps and the fan run-on timer — a few blocks each;
-* the last fourteen blocks of `FactoryTest_RelaySequence`, which are each
-  case's "failed on the third input test" exit. The wide-pattern jig reaches
-  most of them; the rest need a pattern schedule tuned per case.
 
-One of them is **genuinely unreachable**: the high-byte carry inside
-`FactoryTest_Step++`. The step is a 16-bit `int`, but the function's own guard
-rejects anything at or above 10 before the increment, so the low byte can
-never wrap. It is an artefact of the variable's type, not a path.
 
 ## Giving the firmware something to talk to
 
@@ -538,7 +548,8 @@ key scan, the UI, and the write to battery-backed RAM.
     P4      matches exactly, in every scenario
 
     scenarios  13, all watched values agree (102 values)
-    coverage   93 of 93 functions = 100%, 877 of 961 blocks = 91%
+    coverage   93 of 93 functions = 100%, 887 of 961 blocks = 92%
+               (94% of the 948 blocks that can run at all)
     pins       panel I2C, EEPROM I2C and P4 identical in all three windows
     modelled   8 scenarios with live I2C, NTC and RTC - all agree
 
